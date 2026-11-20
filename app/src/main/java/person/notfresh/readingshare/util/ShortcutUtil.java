@@ -12,7 +12,6 @@ import android.graphics.Bitmap;
 
 import person.notfresh.readingshare.R;
 import person.notfresh.readingshare.WebShortcutActivity;
-import person.notfresh.readingshare.ui.document.DocumentViewerActivity;
 import person.notfresh.readingshare.ui.subject.SubjectDetailActivity;
 
 /**
@@ -403,24 +402,29 @@ public class ShortcutUtil {
     }
 
     /**
-     * 创建文档桌面快捷方式
+     * 创建文档桌面快捷方式,打开目标由调用方指定。
+     *
+     * 打开方式的决策在 DocumentLauncher（type → Activity），这里只负责把给定 Intent 挂到快捷方式上。
+     * 本方法是文档快捷方式的唯一入口 —— 不再保留 "按 documentId 猜跳转目标" 的旧重载，
+     * 否则同一份"用什么打开"的决策会散落两处，且旧路径无法处理图片等新类型。
+     *
      * @param context 上下文
-     * @param title 快捷方式名称(文档标题)
-     * @param documentId 文档 ID,点击快捷方式后传给 DocumentViewerActivity
-     * @param iconBitmap 可选,自定义图标 Bitmap,如果为 null 则使用默认图标
+     * @param title 快捷方式名称
+     * @param openIntent 点击快捷方式时执行的 Intent
+     * @param iconBitmap 可选,自定义图标 Bitmap,null 则用默认图标
      * @return 是否创建成功
      */
-    public static boolean createDocumentShortcut(Context context, String title, long documentId, Bitmap iconBitmap) {
+    public static boolean createDocumentShortcut(Context context, String title, Intent openIntent, Bitmap iconBitmap) {
         try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 if (ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
-                    boolean modernSuccess = tryCreateDocumentShortcutModern(context, title, documentId, iconBitmap);
+                    boolean modernSuccess = tryCreateDocumentShortcutModern(context, title, openIntent, iconBitmap);
                     if (modernSuccess) {
                         return true;
                     }
                 }
             }
-            return createDocumentShortcutLegacy(context, title, documentId, iconBitmap);
+            return createDocumentShortcutLegacy(context, title, openIntent, iconBitmap);
         } catch (Exception e) {
             android.util.Log.e("ShortcutUtil", "Failed to create document shortcut", e);
             Toast.makeText(context, "创建快捷方式失败:" + e.getMessage(), Toast.LENGTH_SHORT).show();
@@ -428,21 +432,9 @@ public class ShortcutUtil {
         }
     }
 
-    /**
-     * 创建文档桌面快捷方式(兼容旧接口,使用默认图标)
-     */
-    public static boolean createDocumentShortcut(Context context, String title, long documentId) {
-        return createDocumentShortcut(context, title, documentId, null);
-    }
-
-    private static boolean tryCreateDocumentShortcutModern(Context context, String title, long documentId, Bitmap iconBitmap) {
+    private static boolean tryCreateDocumentShortcutModern(Context context, String title, Intent openIntent, Bitmap iconBitmap) {
         try {
-            String shortcutId = "document_" + documentId;
-            Intent shortcutIntent = new Intent(context, DocumentViewerActivity.class);
-            shortcutIntent.setAction(Intent.ACTION_VIEW);
-            shortcutIntent.putExtra("document_id", documentId);
-            shortcutIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            shortcutIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            String shortcutId = "document_" + openIntent.getLongExtra("document_id", -1);
 
             IconCompat icon;
             if (iconBitmap != null) {
@@ -455,7 +447,7 @@ public class ShortcutUtil {
                     .setShortLabel(title)
                     .setLongLabel(title)
                     .setIcon(icon)
-                    .setIntent(shortcutIntent)
+                    .setIntent(openIntent)
                     .build();
 
             return ShortcutManagerCompat.requestPinShortcut(context, info, null);
@@ -465,16 +457,10 @@ public class ShortcutUtil {
         }
     }
 
-    private static boolean createDocumentShortcutLegacy(Context context, String title, long documentId, Bitmap iconBitmap) {
-        Intent shortcutIntent = new Intent(context, DocumentViewerActivity.class);
-        shortcutIntent.setAction(Intent.ACTION_VIEW);
-        shortcutIntent.putExtra("document_id", documentId);
-        shortcutIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        shortcutIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
-
+    private static boolean createDocumentShortcutLegacy(Context context, String title, Intent openIntent, Bitmap iconBitmap) {
         Intent intent = new Intent("com.android.launcher.action.INSTALL_SHORTCUT");
         intent.putExtra(Intent.EXTRA_SHORTCUT_NAME, title);
-        intent.putExtra(Intent.EXTRA_SHORTCUT_INTENT, shortcutIntent);
+        intent.putExtra(Intent.EXTRA_SHORTCUT_INTENT, openIntent);
         if (iconBitmap != null) {
             intent.putExtra(Intent.EXTRA_SHORTCUT_ICON, iconBitmap);
         } else {

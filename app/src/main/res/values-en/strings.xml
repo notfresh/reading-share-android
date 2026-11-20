@@ -362,4 +362,10 @@
     <string name="agent_settings_api_key">API key</string>
     <string name="agent_settings_save">Save</string>
     <string name="agent_settings_saved">Saved</string>
+
+    <!-- Document / image -->
+    <string name="doc_error_invalid_id">Invalid document ID</string>
+    <string name="doc_error_not_found">Document not found</string>
+    <string name="doc_error_load_image">Failed to load image</string>
+    <string name="doc_image_content_description">Image</string>
 </resources>

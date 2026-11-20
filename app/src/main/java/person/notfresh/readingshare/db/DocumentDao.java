@@ -28,12 +28,25 @@ public class DocumentDao {
         dbHelper = new LinkDbHelper(context);
     }
 
+    /**
+     * 新构造：由 DbConnection 注入共享 SQLiteDatabase。
+     * open()/close() 变为空操作，调用方仍可保留以兼容旧代码。
+     */
+    public DocumentDao(SQLiteDatabase database) {
+        this.database = database;
+    }
+
     public void open() {
-        database = dbHelper.getWritableDatabase();
+        if (database == null && dbHelper != null) {
+            database = dbHelper.getWritableDatabase();
+        }
     }
 
     public void close() {
-        dbHelper.close();
+        if (dbHelper != null) {
+            dbHelper.close();
+        }
+        // 共享 database 不关
     }
 
     /**
@@ -277,6 +290,8 @@ public class DocumentDao {
         int clickCount = cursor.getInt(cursor.getColumnIndexOrThrow(LinkDbHelper.COLUMN_DOC_CLICK_COUNT));
 
         DocumentType type = DocumentType.fromString(typeStr);
+        // 纠正历史误判（图片在后加之前导入 → 库里存成 TEXT）
+        type = DocumentType.resolve(type, filePath);
         DocumentItem item = new DocumentItem(title, filePath, type, timestamp);
         item.setId(id);
         item.setFileSize(fileSize);

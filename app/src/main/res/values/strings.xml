@@ -363,4 +363,10 @@
     <string name="agent_settings_api_key">API Key</string>
     <string name="agent_settings_save">保存</string>
     <string name="agent_settings_saved">已保存</string>
+
+    <!-- 文档/图片 -->
+    <string name="doc_error_invalid_id">文档 ID 无效</string>
+    <string name="doc_error_not_found">文档不存在</string>
+    <string name="doc_error_load_image">无法加载图片</string>
+    <string name="doc_image_content_description">图片</string>
 </resources>

@@ -33,7 +33,7 @@ import java.util.TreeMap;
 
 import person.notfresh.readingshare.R;
 import person.notfresh.readingshare.model.DocumentItem;
-import person.notfresh.readingshare.ui.document.DocumentViewerActivity;
+import person.notfresh.readingshare.ui.document.DocumentLauncher;
 import person.notfresh.readingshare.util.ShortcutUtil;
 
 public class DocumentAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
@@ -253,11 +253,9 @@ public class DocumentAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
                 remarkText.setVisibility(View.GONE);
             }
 
-            // 点击打开文档
+            // 点击打开文档（打开方式由 DocumentLauncher 统一决定）
             itemView.setOnClickListener(v -> {
-                Intent intent = new Intent(context, DocumentViewerActivity.class);
-                intent.putExtra("document_id", item.getId());
-                context.startActivity(intent);
+                DocumentLauncher.open(context, item);
             });
 
             // 长按显示操作菜单
@@ -353,7 +351,9 @@ public class DocumentAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
 
     private void createShortcutWithDefaultIcon(View view, DocumentItem item) {
         String title = item.getTitle() == null || item.getTitle().isEmpty() ? "<无标题>" : item.getTitle();
-        boolean success = ShortcutUtil.createDocumentShortcut(view.getContext(), title, item.getId());
+        boolean success = ShortcutUtil.createDocumentShortcut(
+                view.getContext(), title,
+                DocumentLauncher.buildOpenIntent(view.getContext(), item), null);
         Toast.makeText(view.getContext(), success ? "已添加快捷方式" : "创建快捷方式失败", Toast.LENGTH_SHORT).show();
     }
 
@@ -362,7 +362,9 @@ public class DocumentAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
      */
     public void createShortcutWithCustomIcon(Context context, DocumentItem item, Bitmap customIcon) {
         String title = item.getTitle() == null || item.getTitle().isEmpty() ? "<无标题>" : item.getTitle();
-        boolean success = ShortcutUtil.createDocumentShortcut(context, title, item.getId(), customIcon);
+        boolean success = ShortcutUtil.createDocumentShortcut(
+                context, title,
+                DocumentLauncher.buildOpenIntent(context, item), customIcon);
         Toast.makeText(context, success ? "已添加快捷方式" : "创建快捷方式失败", Toast.LENGTH_SHORT).show();
     }
 

@@ -173,7 +173,7 @@ public class DocumentFragment extends Fragment implements DocumentAdapter.OnDocu
                 fileName = "document_" + System.currentTimeMillis();
             }
 
-            // 确定文档类型
+            // 确定文档类型（扩展名判定，图片走 IMAGE）
             DocumentType type = DocumentType.fromFilePath(fileName);
 
             // 复制文件到应用私有目录

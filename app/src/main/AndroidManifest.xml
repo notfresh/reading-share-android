@@ -120,6 +120,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".ui.document.ImageViewerActivity"
+            android:label="@string/doc_image_content_description"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.MyApplication.NoActionBar" />
+        <activity
             android:name=".WebShortcutActivity"
             android:label="快捷方式"
             android:theme="@style/Theme.MyApplication.NoActionBar"
