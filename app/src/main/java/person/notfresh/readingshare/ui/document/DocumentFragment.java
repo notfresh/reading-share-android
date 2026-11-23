@@ -40,6 +40,7 @@ import person.notfresh.readingshare.databinding.FragmentDocumentBinding;
 import person.notfresh.readingshare.db.DocumentDao;
 import person.notfresh.readingshare.model.DocumentItem;
 import person.notfresh.readingshare.model.DocumentType;
+import person.notfresh.readingshare.ui.document.annotation.AnnotationStore;
 import person.notfresh.readingshare.util.ImageUtil;
 
 public class DocumentFragment extends Fragment implements DocumentAdapter.OnDocumentActionListener {
@@ -276,6 +277,9 @@ public class DocumentFragment extends Fragment implements DocumentAdapter.OnDocu
                     // 执行删除
                     boolean deleted = documentDao.deleteDocument(document.getId());
                     if (deleted) {
+                        // 连带清理标注版本文件（放在这里而不是 DAO：
+                        // db 层不该依赖 ui 包的类，DocumentFragment 是协调者）
+                        new AnnotationStore(requireContext()).deleteAll(document.getId());
                         adapter.removeDocumentItem(document);
                         Toast.makeText(requireContext(), "文档已删除", Toast.LENGTH_SHORT).show();
                     } else {

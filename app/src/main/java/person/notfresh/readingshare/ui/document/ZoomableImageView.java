@@ -135,6 +135,7 @@ public class ZoomableImageView extends androidx.appcompat.widget.AppCompatImageV
         drawMatrix.set(baseMatrix);
         drawMatrix.postConcat(suppMatrix);
         setImageMatrix(drawMatrix);
+        notifyMatrixChanged();
     }
 
     /**
@@ -205,6 +206,90 @@ public class ZoomableImageView extends androidx.appcompat.widget.AppCompatImageV
         }
     }
 
+    /**
+     * 单指轨迹转发接口。
+     *
+     * 画笔模式下，单指拖动要用来画线而不是拖动图片；
+     * 但双指缩放/平移仍然要正常工作。
+     *
+     * 实现方式：ZoomableImageView 照常处理所有手势（缩放、双击），
+     * 只是把**单指轨迹**转发给监听器，由监听器决定是画线还是拖图。
+     */
+    public interface OnSingleFingerTraceListener {
+        /**
+         * @param action 对应 MotionEvent 的 action（DOWN / MOVE / UP / CANCEL）
+         * @param x 视图坐标 x
+         * @param y 视图坐标 y
+         */
+        void onSingleFingerTrace(int action, float x, float y);
+    }
+
+    private OnSingleFingerTraceListener singleFingerTraceListener;
+
+    public void setOnSingleFingerTraceListener(OnSingleFingerTraceListener listener) {
+        this.singleFingerTraceListener = listener;
+    }
+
+    /**
+     * 是否禁用单指平移。
+     *
+     * 画笔模式下单指要用来画线，不能同时拖动图片；
+     * 双指缩放/双指拖动不受影响。
+     */
+    private boolean panDisabled = false;
+
+    public void setPanDisabled(boolean disabled) {
+        this.panDisabled = disabled;
+    }
+
+    /** 双指拖动用：上一帧双指中心点 */
+    private float lastTwoFingerCenterX = 0f;
+    private float lastTwoFingerCenterY = 0f;
+    private boolean twoFingerTracking = false;
+
+    /**
+     * 计算双指中心点
+     */
+    private float[] twoFingerCenter(MotionEvent event) {
+        if (event.getPointerCount() < 2) {
+            return null;
+        }
+        return new float[]{
+                (event.getX(0) + event.getX(1)) / 2f,
+                (event.getY(0) + event.getY(1)) / 2f};
+    }
+
+    /**
+     * 双指拖动图片（画笔模式下，用户靠双指来移动放大的图片）。
+     */
+    private void handleTwoFingerPan(MotionEvent event) {
+        float[] center = twoFingerCenter(event);
+        if (center == null) {
+            return;
+        }
+        if (!twoFingerTracking) {
+            twoFingerTracking = true;
+            lastTwoFingerCenterX = center[0];
+            lastTwoFingerCenterY = center[1];
+            return;
+        }
+        float dx = center[0] - lastTwoFingerCenterX;
+        float dy = center[1] - lastTwoFingerCenterY;
+        lastTwoFingerCenterX = center[0];
+        lastTwoFingerCenterY = center[1];
+
+        if (dx == 0 && dy == 0) {
+            return;
+        }
+        suppMatrix.postTranslate(dx, dy);
+        applyMatrix();
+        constrainTranslation();
+    }
+
+    public boolean isPanDisabled() {
+        return panDisabled;
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!layoutDone) {
@@ -214,12 +299,79 @@ public class ZoomableImageView extends androidx.appcompat.widget.AppCompatImageV
         scaleDetector.onTouchEvent(event);
         gestureDetector.onTouchEvent(event);
 
+        // 双指拖动图片（画笔模式下用户靠双指移动放大的图片）
+        if (event.getPointerCount() >= 2) {
+            handleTwoFingerPan(event);
+        } else {
+            twoFingerTracking = false;
+        }
+
         // 缩放进行中要屏蔽拖动
         if (event.getActionMasked() == MotionEvent.ACTION_UP
                 || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
             constrainTranslation();
         }
+
+        // 单指轨迹转发（多指时不转发，避免和缩放打架）
+        // ACTION_POINTER_DOWN / ACTION_POINTER_UP 也不转发：
+        // 双指抬起一根手指后 pointerCount 会变回 1，此时的 MOVE 若转发，
+        // 会画出一条从双指操作中途接上的多余线。
+        if (singleFingerTraceListener != null
+                && event.getPointerCount() <= 1
+                && event.getActionMasked() != MotionEvent.ACTION_POINTER_DOWN
+                && event.getActionMasked() != MotionEvent.ACTION_POINTER_UP) {
+            singleFingerTraceListener.onSingleFingerTrace(
+                    event.getActionMasked(), event.getX(), event.getY());
+        }
         return true;
+    }
+
+    /**
+     * 当前绘制矩阵（基准矩阵 + 用户手势矩阵）。
+     *
+     * 供叠加层（如标注画布）做「原图坐标 → 屏幕坐标」的映射：
+     * 画笔层用它在图片缩放/平移时同步笔迹位置。
+     *
+     * @return 当前矩阵的副本
+     */
+    public android.graphics.Matrix getCurrentMatrix() {
+        return new android.graphics.Matrix(drawMatrix);
+    }
+
+    /**
+     * 主动同步一次矩阵给叠加层。
+     *
+     * setImageDrawable 时如果视图还没布局（宽高为 0），基准矩阵算不出来，
+     * 叠加层就拿不到有效矩阵。此时宿主在布局完成后调用本方法补一次同步。
+     */
+    public void syncMatrixToOverlay() {
+        if (layoutDone) {
+            notifyMatrixChanged();
+        }
+    }
+
+    /**
+     * 矩阵变化回调。图片被缩放/平移/复位时触发。
+     *
+     * 叠加层用它同步重绘，避免笔迹和图片错位。
+     */
+    public interface OnMatrixChangedListener {
+        void onMatrixChanged(android.graphics.Matrix imageToScreen);
+    }
+
+    private OnMatrixChangedListener matrixChangedListener;
+
+    public void setOnMatrixChangedListener(OnMatrixChangedListener listener) {
+        this.matrixChangedListener = listener;
+    }
+
+    /**
+     * 应用矩阵后通知监听器
+     */
+    private void notifyMatrixChanged() {
+        if (matrixChangedListener != null) {
+            matrixChangedListener.onMatrixChanged(new android.graphics.Matrix(drawMatrix));
+        }
     }
 
     @Override
@@ -246,7 +398,11 @@ public class ZoomableImageView extends androidx.appcompat.widget.AppCompatImageV
     private class GestureListener extends GestureDetector.SimpleOnGestureListener {
         @Override
         public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
-            // 单指拖动：只在放大状态下生效
+            // 画笔模式下：单指专用于画线，平移一律交给双指
+            if (panDisabled) {
+                return false;
+            }
+            // 普通模式：单指拖动只在放大状态下生效
             if (currentScale() <= MIN_SCALE + 0.001f) {
                 return false;
             }

@@ -368,4 +368,36 @@
     <string name="doc_error_not_found">Document not found</string>
     <string name="doc_error_load_image">Failed to load image</string>
     <string name="doc_image_content_description">Image</string>
+
+    <!-- Image annotation -->
+    <string name="doc_annotation_enter">Annotate</string>
+    <string name="doc_annotation_exit">Exit annotation</string>
+    <string name="doc_annotation_free_draw">Free draw</string>
+    <string name="doc_annotation_ellipse">Ellipse</string>
+    <string name="doc_annotation_undo">Undo last stroke</string>
+    <string name="doc_annotation_save">Save as new version</string>
+    <string name="doc_annotation_export">Export to gallery</string>
+    <string name="doc_annotation_nothing_to_undo">Nothing to undo</string>
+    <string name="doc_annotation_nothing_to_save">Nothing drawn yet</string>
+    <string name="doc_annotation_save_failed">Save failed</string>
+    <string name="doc_annotation_export_failed">Export to gallery failed</string>
+    <string name="doc_annotation_exported">Exported to gallery</string>
+    <string name="doc_annotation_saved">Saved as version %1$d</string>
+    <string name="doc_annotation_version_original">Original</string>
+    <string name="doc_annotation_version_format">Version %1$d</string>
+    <string name="doc_annotation_delete_title">Delete version</string>
+    <string name="doc_annotation_delete_message">Delete version %1$d? This cannot be undone.</string>
+    <string name="doc_annotation_delete_confirm">Delete</string>
+    <string name="doc_annotation_delete_cancel">Cancel</string>
+    <string name="doc_annotation_deleted">Deleted version %1$d</string>
+    <string name="doc_annotation_delete_failed">Delete failed</string>
+    <string name="doc_annotation_unsaved">Unsaved</string>
+    <string name="doc_annotation_exit_title">Exit annotation</string>
+    <string name="doc_annotation_exit_message">The current strokes have not been saved as a version and will be lost. Exit anyway?</string>
+    <string name="doc_annotation_exit_confirm">Exit</string>
+    <string name="doc_annotation_exit_cancel">Keep annotating</string>
+    <string name="doc_annotation_move">Move strokes</string>
+    <string name="doc_annotation_delete_selected">Delete selected stroke</string>
+    <string name="doc_annotation_nothing_selected">No stroke selected</string>
+    <string name="doc_annotation_stroke_deleted">Deleted the selected stroke</string>
 </resources>

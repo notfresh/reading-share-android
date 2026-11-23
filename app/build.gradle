@@ -11,8 +11,8 @@ android {
         applicationId "person.notfresh.readingshare"
         minSdk 26
         targetSdk 34
-        versionCode 90
-        versionName "2.5.1"
+        versionCode 97
+        versionName "2.8.2"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 

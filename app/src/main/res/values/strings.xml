@@ -369,4 +369,36 @@
     <string name="doc_error_not_found">文档不存在</string>
     <string name="doc_error_load_image">无法加载图片</string>
     <string name="doc_image_content_description">图片</string>
+
+    <!-- 图片标注 -->
+    <string name="doc_annotation_enter">标注</string>
+    <string name="doc_annotation_exit">退出标注</string>
+    <string name="doc_annotation_free_draw">自由绘制</string>
+    <string name="doc_annotation_ellipse">椭圆圈注</string>
+    <string name="doc_annotation_undo">撤销上一笔</string>
+    <string name="doc_annotation_save">保存为新版本</string>
+    <string name="doc_annotation_export">导出到相册</string>
+    <string name="doc_annotation_nothing_to_undo">没有可撤销的笔迹</string>
+    <string name="doc_annotation_nothing_to_save">还没有画任何东西</string>
+    <string name="doc_annotation_save_failed">保存失败</string>
+    <string name="doc_annotation_export_failed">导出到相册失败</string>
+    <string name="doc_annotation_exported">已导出到相册</string>
+    <string name="doc_annotation_saved">已保存为版本 %1$d</string>
+    <string name="doc_annotation_version_original">原图</string>
+    <string name="doc_annotation_version_format">版本 %1$d</string>
+    <string name="doc_annotation_delete_title">删除版本</string>
+    <string name="doc_annotation_delete_message">确定删除版本 %1$d 吗？删掉后不能恢复。</string>
+    <string name="doc_annotation_delete_confirm">删除</string>
+    <string name="doc_annotation_delete_cancel">取消</string>
+    <string name="doc_annotation_deleted">已删除版本 %1$d</string>
+    <string name="doc_annotation_delete_failed">删除失败</string>
+    <string name="doc_annotation_unsaved">未保存</string>
+    <string name="doc_annotation_exit_title">退出标注</string>
+    <string name="doc_annotation_exit_message">当前笔迹还没保存成版本，退出后会丢失。确定退出吗？</string>
+    <string name="doc_annotation_exit_confirm">直接退出</string>
+    <string name="doc_annotation_exit_cancel">继续标注</string>
+    <string name="doc_annotation_move">移动笔迹</string>
+    <string name="doc_annotation_delete_selected">删除选中笔迹</string>
+    <string name="doc_annotation_nothing_selected">还没选中任何笔迹</string>
+    <string name="doc_annotation_stroke_deleted">已删除选中的笔迹</string>
 </resources>
