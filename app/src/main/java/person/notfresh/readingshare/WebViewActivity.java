@@ -247,11 +247,20 @@ public class WebViewActivity extends AppCompatActivity
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        // 上报「App 有前台 Activity」——
+        // 别的 Activity(比如 MainActivity)据此判断 App 是否整体进了后台
+        BackgroundAudioKeeper.onAppForeground();
+    }
+
+    @Override
     protected void onStop() {
         // 使用setWillNotDraw(false)确保WebView即使在后台也能继续渲染
         if (webView != null) {
             webView.setWillNotDraw(false);
         }
+        BackgroundAudioKeeper.onAppBackground();
         super.onStop();
     }
 

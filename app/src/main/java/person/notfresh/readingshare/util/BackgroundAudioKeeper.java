@@ -18,6 +18,15 @@ import person.notfresh.readingshare.WebViewBackgroundService;
  *
  * <p>MediaSession / JS 桥(mini player 折叠)不在这里 —— 那是 Activity 私有的折叠体验,
  * 后台播放本身不依赖它们。</p>
+ *
+ * <p><b>两种 acquire 的区别(2026-11-23,2.8.3)</b>:
+ * <ul>
+ *   <li>{@link #acquire} —— 宿主自己不可见就是后台了(独立 Activity)。无条件 acquire。</li>
+ *   <li>{@link #acquireIfAppBackgrounded} —— 宿主是 Tab 内嵌的 Fragment,
+ *       onPause 可能只是「用户切了 Tab」,App 还在前台。
+ *       这时启动前台服务纯属浪费(还会在通知栏冒一条「后台播放」),
+ *       所以要等确认 App 整体进后台了才 acquire。</li>
+ * </ul>
  */
 public final class BackgroundAudioKeeper {
 
@@ -26,8 +35,34 @@ public final class BackgroundAudioKeeper {
 
     private static PowerManager.WakeLock wakeLock;
 
+    /**
+     * App 前台 Activity 计数(单一来源)。
+     *
+     * 由 Activity 的 onStart/onStop 上报({@link #onAppForeground}/{@link #onAppBackground})。
+     */
+    private static final AppForegroundTracker FOREGROUND = new AppForegroundTracker();
+
     private BackgroundAudioKeeper() {
         // utility class
+    }
+
+    /** Activity onStart:登记一个前台 Activity。 */
+    public static void onAppForeground() {
+        FOREGROUND.onForeground();
+    }
+
+    /** Activity onStop:注销一个前台 Activity。 */
+    public static void onAppBackground() {
+        FOREGROUND.onBackground();
+    }
+
+    /**
+     * App 整体是否已进后台。
+     *
+     * @return true = 没有任何 Activity 在前台(可以去申请保活了)
+     */
+    public static boolean isAppBackgrounded() {
+        return FOREGROUND.isBackgrounded();
     }
 
     /** 进后台:启前台服务 + 拿 WakeLock(重复调用安全)。 */
@@ -48,6 +83,23 @@ public final class BackgroundAudioKeeper {
         if (wakeLock != null && !wakeLock.isHeld()) {
             wakeLock.acquire(WAKELOCK_TIMEOUT_MS);
         }
+    }
+
+    /**
+     * 进后台:启前台服务 + 拿 WakeLock —— 但**只在 App 整体已进后台时**才做。
+     *
+     * 给 Tab 内嵌的 Fragment 用:用户只是切了个 Tab 时 App 还活着,
+     * 这时申请保活是白费电,还会在通知栏冒一条没用的「后台播放」通知。
+     *
+     * @return true = 真的申请了保活
+     */
+    public static boolean acquireIfAppBackgrounded(Context context) {
+        if (!isAppBackgrounded()) {
+            // App 还在前台(比如用户只是切了 Tab)→ 不申请保活
+            return false;
+        }
+        acquire(context);
+        return true;
     }
 
     /** 回前台/销毁:停服务 + 释放 WakeLock(重复调用安全)。 */

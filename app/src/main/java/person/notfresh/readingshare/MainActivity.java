@@ -66,6 +66,7 @@ import androidx.core.view.GravityCompat;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import android.view.Gravity;
 import person.notfresh.readingshare.util.BilibiliUrlConverter;
+import person.notfresh.readingshare.util.BackgroundAudioKeeper;
 import person.notfresh.readingshare.util.CrawlUtil;
 import person.notfresh.readingshare.util.RecentTagsManager;
 import person.notfresh.readingshare.util.TagRecommender;
@@ -277,6 +278,22 @@ public class MainActivity extends AppCompatActivity {
     public boolean onCreateOptionsMenu(Menu menu) {
         // 让 Fragment 处理菜单
         return super.onCreateOptionsMenu(menu);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // 上报「App 有前台 Activity」——阅读页据此判断是不是真的进了后台
+        // (切 Tab 时 App 还活着,不该启动后台保活服务)
+        BackgroundAudioKeeper.onAppForeground();
+    }
+
+    @Override
+    protected void onStop() {
+        // 注意顺序:Activity.onStop 的方法体先执行,
+        // Fragment.onStop 之后才派发 → 阅读页读到的标记已经是"已进后台"
+        BackgroundAudioKeeper.onAppBackground();
+        super.onStop();
     }
 
     @Override

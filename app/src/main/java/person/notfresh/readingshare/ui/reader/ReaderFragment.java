@@ -157,6 +157,20 @@ public class ReaderFragment extends Fragment implements WebViewMenuActions.Page,
     }
 
     /**
+     * 回前台(比 onResume 更早):恢复 WebView 的 JS 计时器。
+     *
+     * 切后台时 WebView 的定时器会暂停,不恢复的话页面里的
+     * 轮询/自动下一条会停住。
+     */
+    @Override
+    public void onStart() {
+        super.onStart();
+        if (webView != null) {
+            webView.resumeTimers();
+        }
+    }
+
+    /**
      * 设置页改了数据来源后,切回阅读 Tab 要立刻按新来源重建队列(2.3.19.7)。
      * Fragment view 不会因为切 Tab 重建,所以只能在这里比对已应用的来源指纹。
      */
@@ -173,10 +187,34 @@ public class ReaderFragment extends Fragment implements WebViewMenuActions.Page,
     public void onPause() {
         // 2.4.8:切后台不再显式暂停 WebView —— 交 BackgroundAudioWebView(不吞可见性)
         // + BackgroundAudioKeeper(前台服务+WakeLock)保活,音频继续。
-        if (isAdded()) {
-            BackgroundAudioKeeper.acquire(requireContext().getApplicationContext());
-        }
+        // 2.8.3:保活申请挪到 onStop(见下),这里不再申请。
         super.onPause();
+    }
+
+    /**
+     * 切后台:让 WebView 继续渲染 + 申请后台保活。
+     *
+     * <p><b>为什么放在 onStop 而不是 onPause</b>:
+     * 阅读页是 Tab 内嵌的 Fragment,onPause 有两种触发 ——
+     * 用户切了别的 Tab(App 还活着),或者 App 整体进了后台。
+     * 前者不该启动后台保活:白费电,还会在通知栏冒一条没用的「后台播放」。
+     * onStop 能区分这两种:切 Tab 时 Activity 没 stop,App 整体进后台时才 stop。
+     * (顺序:Activity.onStop 方法体先跑,Fragment.onStop 后派发 → 标记读得到)
+     *
+     * <p><b>setWillNotDraw(false)</b>:不加这句 WebView 在后台会停止绘制,
+     * 靠 canvas 动画播放的音频会跟着停 —— 这正是"切桌面音频就断"的原因之一。
+     * (与 WebViewActivity.onStop 同一套做法)
+     */
+    @Override
+    public void onStop() {
+        if (webView != null) {
+            webView.setWillNotDraw(false);
+        }
+        // 只有 App 整体进后台了才申请保活
+        if (isAdded()) {
+            BackgroundAudioKeeper.acquireIfAppBackgrounded(requireContext().getApplicationContext());
+        }
+        super.onStop();
     }
 
     @Override
