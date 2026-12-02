@@ -394,10 +394,37 @@ public class ReaderFragment extends Fragment implements WebViewMenuActions.Page,
                 webView.loadUrl(targetUrl);
                 updateControls();
             });
+            // 记阅读历史（猜你喜欢的权重数据源）——
+            // 全项目原本只有 WebViewActivity 写 links_history，阅读页不写，
+            // 导致"你常读哪类"的权重在阅读页场景下永远是空的。
+            recordReadHistory(linkId);
         }, "reader-open-" + linkId).start();
     }
 
     private enum Move { PREVIOUS, NEXT, RANDOM }
+
+    /**
+     * 记一条阅读历史（猜你喜欢的兴趣权重数据源）。
+     *
+     * <p>同一条内容来回翻会写多条，权重按"读了几次"累计 ——
+     * 这正是设计文档里"读完 N 个重算、权重漂移"的依据。</p>
+     *
+     * <p>在后台线程调用（openById 已在后台线程）；失败只记日志，不打断阅读。</p>
+     */
+    private void recordReadHistory(long linkId) {
+        try {
+            LinkItem item = linkDao.getLinkById(linkId);
+            if (item == null) return;
+            String title = item.getTitle();
+            if (title == null || title.trim().isEmpty()) {
+                title = item.getUrl();
+            }
+            if (title == null || title.trim().isEmpty()) return;
+            linkDao.insertLinkHistory(title.trim(), item.getUrl(), System.currentTimeMillis());
+        } catch (Exception e) {
+            Log.w(TAG, "recordReadHistory failed linkId=" + linkId, e);
+        }
+    }
 
     private void step(Move move) {
         if (queue == null || queue.isEmpty()) return;

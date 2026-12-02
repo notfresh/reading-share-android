@@ -9,6 +9,7 @@ import android.text.TextUtils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -1355,72 +1356,130 @@ public class LinkDao {
         return tagId;
     }
 
+    // ==================== 猜你喜欢：兴趣权重与候选 ====================
+    //
+    // 2026-11-30 重做（docs/261130-solution-猜你喜欢加载顺序-v1.0.md）：
+    // 旧实现（getForYouCandidates + getForYouDomainCandidates）有两个致命问题 ——
+    //  ① 只 JOIN 标签 → 无标签链接整个排除在推荐之外（库里大量链接没标签）；
+    //  ② 域名兜底几乎全是 0 分 → 实际退化成"按保存时间倒序的最近链接"。
+    // 新实现：标签权重 + 标题关键词权重（标题结合标签），打分在 Java 侧做。
+
     /**
-     * 猜你喜欢候选（2026-11-01,docs/261101-feature-Guess you like.md）。
+     * 标签兴趣权重：最近 since 毫秒内，被读过的链接所带标签的阅读次数。
      *
-     * <p>按「兴趣权重」给未读链接打分排序：score = 该链接所属标签在最近 since 毫秒内
-     * 被阅读（links_history 出现）的次数之和。只带标签的链接参与；无标签的走
-     * {@link #getForYouDomainCandidates} 兜底。返回列：0=_id, 1=score。</p>
+     * <p>只统计「历史 URL 能对上 links 表」的记录 —— 被删掉的链接不该贡献权重。</p>
+     *
+     * @return tagName → 阅读次数；无历史时返回空 map
      */
-    public Cursor getForYouCandidates(long since, int limit) {
-        String query = "SELECT l." + LinkDbHelper.COLUMN_ID + " AS _id, " +
-                "SUM(h.cnt) AS score " +
-                "FROM " + LinkDbHelper.TABLE_LINKS + " l " +
-                "JOIN " + LinkDbHelper.TABLE_LINK_TAGS + " lt " +
-                "ON l." + LinkDbHelper.COLUMN_ID + " = lt." + LinkDbHelper.COLUMN_LINK_ID + " " +
-                "JOIN " + LinkDbHelper.TABLE_TAGS + " t " +
-                "ON lt." + LinkDbHelper.COLUMN_TAG_ID_REF + " = t." + LinkDbHelper.COLUMN_TAG_ID + " " +
-                "JOIN (SELECT " + LinkDbHelper.COLUMN_TAG_NAME + " AS name, COUNT(*) AS cnt " +
+    public Map<String, Integer> getForYouTagWeights(long since) {
+        Map<String, Integer> weights = new HashMap<>();
+        String query = "SELECT ht." + LinkDbHelper.COLUMN_TAG_NAME + " AS name, COUNT(*) AS cnt " +
                 "FROM " + LinkDbHelper.TABLE_LINKS_HISTORY + " h " +
                 "JOIN " + LinkDbHelper.TABLE_LINKS + " hl ON h." + LinkDbHelper.COLUMN_URL + " = hl." + LinkDbHelper.COLUMN_URL + " " +
                 "JOIN " + LinkDbHelper.TABLE_LINK_TAGS + " hlt ON hl." + LinkDbHelper.COLUMN_ID + " = hlt." + LinkDbHelper.COLUMN_LINK_ID + " " +
                 "JOIN " + LinkDbHelper.TABLE_TAGS + " ht ON hlt." + LinkDbHelper.COLUMN_TAG_ID_REF + " = ht." + LinkDbHelper.COLUMN_TAG_ID + " " +
                 "WHERE h." + LinkDbHelper.COLUMN_VISITED_AT + " >= ? " +
-                "GROUP BY " + LinkDbHelper.COLUMN_TAG_NAME + ") h " +
-                "ON t." + LinkDbHelper.COLUMN_TAG_NAME + " = h.name " +
-                "WHERE NOT EXISTS (SELECT 1 FROM " + LinkDbHelper.TABLE_LINKS_HISTORY + " x " +
-                "WHERE x." + LinkDbHelper.COLUMN_URL + " = l." + LinkDbHelper.COLUMN_URL + ") " +
-                "GROUP BY l." + LinkDbHelper.COLUMN_ID + " " +
-                "ORDER BY score DESC " +
-                "LIMIT ?";
-        return database.rawQuery(query, new String[]{String.valueOf(since), String.valueOf(limit)});
+                "GROUP BY ht." + LinkDbHelper.COLUMN_TAG_NAME;
+        Cursor cursor = database.rawQuery(query, new String[]{String.valueOf(since)});
+        try {
+            while (cursor.moveToNext()) {
+                weights.put(cursor.getString(0), cursor.getInt(1));
+            }
+        } finally {
+            cursor.close();
+        }
+        return weights;
     }
 
     /**
-     * 猜你喜欢的无标签兜底：未读且无标签的链接，按「其域名的近期阅读次数」降序。
-     * 返回列：0=_id, 1=domain_read_count。
+     * 标题关键词权重的原料：最近 since 毫秒内读过的标题及其次数。
+     *
+     * <p>关键词本身在 Java 侧由 {@code TitleKeywords} 抽取（bigram 口径），
+     * SQL 只负责把「标题 → 次数」聚合出来，不做分词。</p>
+     *
+     * @param limit 最多取多少个不同标题（按次数降序），防止历史表巨大时全量进内存
+     * @return title → 次数
      */
-    public Cursor getForYouDomainCandidates(long windowMs, int limit) {
-        long now = System.currentTimeMillis();
-        String query = "SELECT l." + LinkDbHelper.COLUMN_ID + " AS _id, " +
-                "IFNULL(d.cnt, 0) AS score " +
+    public Map<String, Integer> getForYouHistoryTitleCounts(long since, int limit) {
+        Map<String, Integer> counts = new HashMap<>();
+        String query = "SELECT " + LinkDbHelper.COLUMN_TITLE + " AS title, COUNT(*) AS cnt " +
+                "FROM " + LinkDbHelper.TABLE_LINKS_HISTORY + " " +
+                "WHERE " + LinkDbHelper.COLUMN_VISITED_AT + " >= ? " +
+                "AND " + LinkDbHelper.COLUMN_TITLE + " IS NOT NULL " +
+                "AND " + LinkDbHelper.COLUMN_TITLE + " != '' " +
+                "GROUP BY " + LinkDbHelper.COLUMN_TITLE + " " +
+                "ORDER BY cnt DESC " +
+                "LIMIT ?";
+        Cursor cursor = database.rawQuery(query, new String[]{String.valueOf(since), String.valueOf(limit)});
+        try {
+            while (cursor.moveToNext()) {
+                counts.put(cursor.getString(0), cursor.getInt(1));
+            }
+        } finally {
+            cursor.close();
+        }
+        return counts;
+    }
+
+    /**
+     * 未读链接分页扫描（猜你喜欢的候选池原料）。
+     *
+     * <p>「未读」= URL 不在 links_history 里。返回列：0=_id, 1=title。</p>
+     *
+     * <p>按 timestamp DESC 扫描 —— 有索引（idx_links_timestamp），
+     * 配合分页避免一次性加载全库（AGENTS.md 第六条）。</p>
+     */
+    public Cursor getUnreadLinksPage(int offset, int limit) {
+        String query = "SELECT l." + LinkDbHelper.COLUMN_ID + " AS _id, l." + LinkDbHelper.COLUMN_TITLE + " AS title " +
                 "FROM " + LinkDbHelper.TABLE_LINKS + " l " +
-                "LEFT JOIN (SELECT " +
-                "substr(h." + LinkDbHelper.COLUMN_URL + ", " +
-                "instr(h." + LinkDbHelper.COLUMN_URL + ", '//') + 2, " +
-                "CASE WHEN instr(substr(h." + LinkDbHelper.COLUMN_URL + ", " +
-                "instr(h." + LinkDbHelper.COLUMN_URL + ", '//') + 2), '/') > 0 " +
-                "THEN instr(substr(h." + LinkDbHelper.COLUMN_URL + ", " +
-                "instr(h." + LinkDbHelper.COLUMN_URL + ", '//') + 2), '/') - 1 " +
-                "ELSE length(h." + LinkDbHelper.COLUMN_URL + ") END) AS host, " +
-                "COUNT(*) AS cnt " +
-                "FROM " + LinkDbHelper.TABLE_LINKS_HISTORY + " h " +
-                "WHERE h." + LinkDbHelper.COLUMN_VISITED_AT + " >= ? " +
-                "GROUP BY host) d " +
-                "ON d.host = substr(l." + LinkDbHelper.COLUMN_URL + ", " +
-                "instr(l." + LinkDbHelper.COLUMN_URL + ", '//') + 2, " +
-                "CASE WHEN instr(substr(l." + LinkDbHelper.COLUMN_URL + ", " +
-                "instr(l." + LinkDbHelper.COLUMN_URL + ", '//') + 2), '/') > 0 " +
-                "THEN instr(substr(l." + LinkDbHelper.COLUMN_URL + ", " +
-                "instr(l." + LinkDbHelper.COLUMN_URL + ", '//') + 2), '/') - 1 " +
-                "ELSE length(l." + LinkDbHelper.COLUMN_URL + ") END) " +
                 "WHERE NOT EXISTS (SELECT 1 FROM " + LinkDbHelper.TABLE_LINKS_HISTORY + " x " +
                 "WHERE x." + LinkDbHelper.COLUMN_URL + " = l." + LinkDbHelper.COLUMN_URL + ") " +
-                "AND NOT EXISTS (SELECT 1 FROM " + LinkDbHelper.TABLE_LINK_TAGS + " lt " +
-                "WHERE lt." + LinkDbHelper.COLUMN_LINK_ID + " = l." + LinkDbHelper.COLUMN_ID + ") " +
-                "ORDER BY score DESC, l." + LinkDbHelper.COLUMN_TIMESTAMP + " DESC " +
-                "LIMIT ?";
-        return database.rawQuery(query, new String[]{String.valueOf(now - windowMs), String.valueOf(limit)});
+                "ORDER BY l." + LinkDbHelper.COLUMN_TIMESTAMP + " DESC " +
+                "LIMIT ? OFFSET ?";
+        return database.rawQuery(query, new String[]{String.valueOf(limit), String.valueOf(offset)});
+    }
+
+    /**
+     * 批量取一批链接的标签（避免逐条查 —— 扫描候选池时每条都查会 N+1）。
+     *
+     * @param linkIds 链接 id 集合
+     * @return linkId → 标签名列表；没有标签的 id 不出现在结果里
+     */
+    public Map<Long, List<String>> getTagsByLinkIds(Collection<Long> linkIds) {
+        Map<Long, List<String>> result = new HashMap<>();
+        if (linkIds == null || linkIds.isEmpty()) return result;
+        StringBuilder placeholders = new StringBuilder();
+        List<String> args = new ArrayList<>();
+        int i = 0;
+        for (Long id : linkIds) {
+            if (id == null) continue;
+            if (i > 0) placeholders.append(',');
+            placeholders.append('?');
+            args.add(String.valueOf(id));
+            i++;
+        }
+        if (i == 0) return result;
+        String query = "SELECT lt." + LinkDbHelper.COLUMN_LINK_ID + " AS link_id, " +
+                "t." + LinkDbHelper.COLUMN_TAG_NAME + " AS name " +
+                "FROM " + LinkDbHelper.TABLE_LINK_TAGS + " lt " +
+                "JOIN " + LinkDbHelper.TABLE_TAGS + " t " +
+                "ON lt." + LinkDbHelper.COLUMN_TAG_ID_REF + " = t." + LinkDbHelper.COLUMN_TAG_ID + " " +
+                "WHERE lt." + LinkDbHelper.COLUMN_LINK_ID + " IN (" + placeholders + ")";
+        Cursor cursor = database.rawQuery(query, args.toArray(new String[0]));
+        try {
+            while (cursor.moveToNext()) {
+                long linkId = cursor.getLong(0);
+                List<String> tags = result.get(linkId);
+                if (tags == null) {
+                    tags = new ArrayList<>();
+                    result.put(linkId, tags);
+                }
+                tags.add(cursor.getString(1));
+            }
+        } finally {
+            cursor.close();
+        }
+        return result;
     }
 
 

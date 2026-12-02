@@ -245,36 +245,10 @@ public final class TagRecommender {
         if (na.equals(nb)) {
             return 1f;
         }
-        float charJaccard = jaccard(toCodepointTokens(na), toCodepointTokens(nb));
-        float bigramJaccard = jaccard(toBigrams(na), toBigrams(nb));
-        return clamp01(charJaccard * 0.35f + bigramJaccard * 0.65f);
-    }
-
-    private static Set<String> toCodepointTokens(String s) {
-        Set<String> tokens = new HashSet<>();
-        for (int i = 0; i < s.length(); ) {
-            int cp = s.codePointAt(i);
-            tokens.add(new String(Character.toChars(cp)));
-            i += Character.charCount(cp);
-        }
-        return tokens;
-    }
-
-    private static Set<String> toBigrams(String s) {
-        List<String> cps = new ArrayList<>();
-        for (int i = 0; i < s.length(); ) {
-            int cp = s.codePointAt(i);
-            cps.add(new String(Character.toChars(cp)));
-            i += Character.charCount(cp);
-        }
-        if (cps.size() <= 1) {
-            return new HashSet<>(cps);
-        }
-        Set<String> bigrams = new HashSet<>();
-        for (int i = 0; i < cps.size() - 1; i++) {
-            bigrams.add(cps.get(i) + cps.get(i + 1));
-        }
-        return bigrams;
+        // 关键词口径统一到 TitleKeywords（单一来源）——
+        // 猜你喜欢也用同一套抽词，两处不能各写一份。
+        float wordJaccard = jaccard(TitleKeywords.extract(na), TitleKeywords.extract(nb));
+        return clamp01(wordJaccard);
     }
 
     private static float jaccard(Set<String> a, Set<String> b) {
