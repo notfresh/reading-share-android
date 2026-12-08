@@ -80,9 +80,11 @@ public final class LinkEventApplier implements LinkApplier {
         JSONObject localWire = LinkWire.wireFields(
                 local == null ? null : LinkWire.toWireJson(local));
 
-        // 字段级 LWW：只覆盖这条事件改动过的字段。
-        // old 和 data 都是 wire 格式 —— 字段名、类型一致，diff 才有意义。
-        Set<String> changed = LinkWire.diffFields(event.getOldJson(), event.getData());
+        // 字段级 LWW：算出这条远端事件该覆盖本地哪些字段。
+        // 策略见 SyncFieldPolicy —— old 证明不了变更时，远端的默认值
+        // 不清本地（否则一条晚到的 create 就能把本地置顶冲掉）。
+        Set<String> changed = LinkWire.resolveChangedFields(
+                event.getOldJson(), event.getData(), localWire);
         JSONObject mergedWire = LinkWire.mergeByFields(localWire, remote, changed);
 
         // mergedWire → 本地 LinkItem

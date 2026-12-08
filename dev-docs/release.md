@@ -1,3 +1,53 @@
+# 2.8.5
+
+修复:本机置顶的链接很快就被取消掉。
+
+**问题**
+- 在本机点了置顶,过一会儿就自己变回未置顶
+- 服务端事件流取证:6469 条真实事件里有 **8 次**「置顶被静默清掉」
+
+**根因(三处,互相独立)**
+
+1. **DAO 读路径漏读 `is_pinned`**(主因)
+   - `LinkDao.createLinkItemFromCursor` 没读 `is_pinned` 列,而同文件 `cursorToLinkItem` 读了
+   - 它是 `getLinksPage` / `getLinkById` / `getLinkByUrl` 的共同入口
+   - → 这些路径拿到的 `item.isPinned()` 恒为 `false`
+   - 写路径完整、读路径漏一列 = 静默丢字段(与 2.6.x 的 `COLUMN_REMARK` 同款)
+
+2. **埋点 payload 用了这个假值**
+   - `openLink`(点开一次链接)、`addTagToLink`(加个标签)都会发 update 事件
+   - payload 里 `pinned=false`(其实是假的)→ 同步出去把另一端的置顶冲掉
+   - 实证:`2026-11-25T23:03:47` 那条事件的改动字段只有 `['pinned']` 自己
+
+3. **折叠层把「远端默认值」当「权威值」**
+   - 字段级 LWW 在 `old` 缺失时退化成「全字段覆盖」
+   - 远端 create 事件(`old` 恒为 null)晚到 → 整条覆盖本地 → 置顶被冲掉
+   - 实证:置顶后 4 分钟被对端一条 create 冲成 False
+
+**改动**
+- **A** `createLinkItemFromCursor` 补读 `is_pinned`;顺带删掉功能重复的 `cursorToLinkItem`,两个工厂合一
+- **B** 新增 `links/SyncFieldPolicy` —— 折叠策略的**唯一决策处**
+  - `old` 能证明变更(有该字段、值不同)→ 覆盖
+  - `old` 证明不了 → 只有远端该字段**带信息量**(非默认值)且与本地不同才覆盖
+  - 远端传 `pinned=false` = 「我没带这个字段的信息」,不能拿来清本地的 `pinned=true`
+  - 纯 Java 不依赖 org.json → 可被普通 JUnit 覆盖
+- **C** `LinkSync.recordUpdate(item, dao)` —— payload 的 `is_pinned` 从库里读真值(按 URL 查,不用调用方手上那个可能过期的对象)
+  - 18 处埋点全部改传 dao
+- **插件端同步同一套折叠语义**(`duxiang-ext/js/eventlog.js` 的 `resolveChangedFields`)
+  - 两端口径必须一致,否则又是「同一个事件在两个端折叠结果不同」
+
+**验证**
+- 新增 24 个单测(`SyncFieldPolicyTest` 22 个 + `SyncFieldPolicyCrosscheckTest` 2 个)
+- **用服务端真实事件流(6469 条)跑前后对比**:
+  - 修复前 = 8 次置顶被擦除
+  - 只修 B = 6 次(修掉「对端 create 晚到」那 2 次)
+  - **B + C = 0 次**,且最终置顶数 6 保持不变(没把真置顶也弄丢)
+- Android 侧与插件端跑同一份事件流,结论**完全一致**(实体数 3416 / 最终置顶 6 / 擦除 0)
+- 全套 238 tests / 2 failed(2 个均为既有失败,`git stash` 基线同样失败)
+- `clean assembleDebug` BUILD SUCCESSFUL
+
+---
+
 # 2.8.4
 
 重做「猜你喜欢」:推荐会变,不再每次第一条都一样。

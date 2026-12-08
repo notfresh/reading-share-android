@@ -212,7 +212,7 @@ public class ArchiveFragment extends Fragment implements LinksAdapter.OnLinkActi
         linkDao.updateLinkTitle(oldLink.getUrl(), newTitle);
         LinkItem snap = oldLink;
         snap.setTitle(newTitle);
-        LinkSync.recordUpdate(snap);
+        LinkSync.recordUpdate(snap, linkDao);
         // 刷新列表
         Map<String, List<LinkItem>> groupedLinks = linkDao.getLinksGroupByDate();
         adapter.setGroupedLinks(groupedLinks);
@@ -226,7 +226,7 @@ public class ArchiveFragment extends Fragment implements LinksAdapter.OnLinkActi
     //@Override
     public void addTagToLink(LinkItem item, String tag) {
         linkDao.addTagToLink(item.getId(), tag);
-        LinkSync.recordUpdate(item);
+        LinkSync.recordUpdate(item, linkDao);
         // 刷新列表
         Map<String, List<LinkItem>> groupedLinks = linkDao.getLinksGroupByDate();
         adapter.setGroupedLinks(groupedLinks);
@@ -242,7 +242,7 @@ public class ArchiveFragment extends Fragment implements LinksAdapter.OnLinkActi
     //@Override
     public void updateLinkTags(LinkItem item) {
         linkDao.updateLinkTags(item);
-        LinkSync.recordUpdate(item);
+        LinkSync.recordUpdate(item, linkDao);
         // 刷新列表
         Map<String, List<LinkItem>> groupedLinks = linkDao.getLinksGroupByDate();
         adapter.setGroupedLinks(groupedLinks);

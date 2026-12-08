@@ -959,7 +959,7 @@ public class TagsFragment extends Fragment implements LinksAdapter.OnLinkActionL
         linkDao.updateLinkTitle(oldLink.getUrl(), newTitle);
         LinkItem snap = oldLink;
         snap.setTitle(newTitle);
-        LinkSync.recordUpdate(snap);
+        LinkSync.recordUpdate(snap, linkDao);
         // 重新加载当前标签的链接
         loadTags();
     }
@@ -998,7 +998,7 @@ public class TagsFragment extends Fragment implements LinksAdapter.OnLinkActionL
     @Override
     public void updateLinkTags(LinkItem item) {
         linkDao.updateLinkTags(item);
-        LinkSync.recordUpdate(item);
+        LinkSync.recordUpdate(item, linkDao);
         // 重新加载标签和链接
         loadTags();
         // 更新当前显示的内容

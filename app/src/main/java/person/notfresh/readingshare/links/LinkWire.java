@@ -122,35 +122,58 @@ public final class LinkWire {
     }
 
     /**
-     * 算出两个 wire 快照之间的差异字段名集合。
+     * 算出这条远端事件该覆盖本地哪些字段 —— 折叠策略的**唯一入口**。
      *
-     * <p>字段级 LWW 的核心（PROTOCOL §5.4）。</p>
+     * <p>规则见 {@link SyncFieldPolicy}。本方法只负责 JSON ↔ Map 的转换，
+     * 决策本身在 {@code SyncFieldPolicy} 里（纯 Java，可单测）。</p>
      *
-     * @param old 变更前快照（wire 格式）；null 表示首次见到该实体
-     * @param data 变更后快照（wire 格式）；null 表示 delete 事件
-     * @return 发生变化的字段名集合；delete 事件返回空集合
+     * <p><b>取代旧的 {@code diffFields}</b>：旧实现是纯 diff(old, data)，
+     * old 缺失就退化成「全字段覆盖」—— 这会把本地已置顶的链接冲成未置顶
+     * （真实事故：置顶后 4 分钟被对端一条 create 冲掉）。</p>
+     *
+     * @param oldWire 变更前快照（wire 格式 JSON）；null = 拿不到
+     * @param remoteWire 变更后快照（wire 格式 JSON）；null / 空 = 无内容
+     * @param localWire 本地当前状态（wire 字段值表）；null = 本地没有这条实体
+     * @return 应当被远端覆盖的字段名集合（空集 = 本次什么都不动）
      */
-    public static Set<String> diffFields(String old, String data) {
-        Set<String> changed = new java.util.LinkedHashSet<>();
-        if (data == null) {
-            return changed; // delete 事件不参与字段级合并
-        }
-        JSONObject a = wireFields(old);
-        JSONObject b = wireFields(data);
-        if (a == null) {
-            // old 缺失 → 退化为实体级：全部字段都算改动
-            for (String f : SYNCED_FIELDS) {
-                if (b.has(f)) changed.add(f);
+    public static Set<String> resolveChangedFields(String oldWire, String remoteWire,
+                                                    JSONObject localWire) {
+        return SyncFieldPolicy.resolveChangedFields(
+                toFieldMap(wireFields(oldWire)),
+                toFieldMap(wireFields(remoteWire)),
+                toFieldMap(localWire));
+    }
+
+    /**
+     * wire JSON → 纯字段值表（String / Number / Boolean / List&lt;String&gt;）。
+     *
+     * <p>刻意不把 JSON 容器放进 Map —— {@link SyncFieldPolicy} 的相等比较和
+     * 默认值判定要能在纯 JUnit 里验证，而 org.json 在 JVM 单测里是 stub。</p>
+     */
+    static java.util.Map<String, Object> toFieldMap(JSONObject json) {
+        if (json == null) return null;
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<>();
+        java.util.Iterator<String> keys = json.keys();
+        while (keys.hasNext()) {
+            String k = keys.next();
+            Object v = json.opt(k);
+            if (v == null || v == JSONObject.NULL) {
+                out.put(k, null);
+            } else if (v instanceof JSONArray) {
+                java.util.List<String> list = new java.util.ArrayList<>();
+                JSONArray arr = (JSONArray) v;
+                for (int i = 0; i < arr.length(); i++) {
+                    Object item = arr.opt(i);
+                    list.add(item == null || item == JSONObject.NULL ? null : String.valueOf(item));
+                }
+                out.put(k, list);
+            } else if (v instanceof JSONObject) {
+                out.put(k, v.toString());
+            } else {
+                out.put(k, v);
             }
-            return changed;
         }
-        for (String f : SYNCED_FIELDS) {
-            if (!b.has(f)) continue;
-            if (!valuesEqual(a.opt(f), b.opt(f))) {
-                changed.add(f);
-            }
-        }
-        return changed;
+        return out;
     }
 
     /**

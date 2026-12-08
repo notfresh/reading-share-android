@@ -627,7 +627,7 @@ public class LinkDao {
         Log.d("LinkDao", "找到 " + cursor.getCount() + " 个置顶链接");
         if (cursor.moveToFirst()) {
             do {
-                LinkItem item = cursorToLinkItem(cursor);
+                LinkItem item = createLinkItemFromCursor(cursor);
                 List<String> tags = getLinkTags(item.getId());
                 for (String tag : tags) {
                     item.addTag(tag);
@@ -1032,6 +1032,10 @@ public class LinkDao {
         item.setSummary(summary);
         item.setRemark(remark); // 数据库里写的备注优先于 URL 抽出的默认空备注
         item.setClickCount(clickCount);
+        // is_pinned 也要读 —— 这个工厂是 getLinksPage / getLinkById / getLinkByUrl
+        // 的共同入口。漏读会让这些路径拿到的 item.isPinned() 恒为 false,
+        // 埋点 payload 里的 pinned 就成了假值,同步出去会把另一端的置顶冲掉。
+        item.setPinned(cursor.getInt(cursor.getColumnIndexOrThrow("is_pinned")) == 1);
 
         // 加载该链接的标签
         List<String> tags = getLinkTags(id);
@@ -1061,27 +1065,6 @@ public class LinkDao {
         } finally {
             cursor.close();
         }
-    }
-
-    private LinkItem cursorToLinkItem(Cursor cursor) {
-        long id = cursor.getLong(cursor.getColumnIndexOrThrow(LinkDbHelper.COLUMN_ID));
-        String title = cursor.getString(cursor.getColumnIndexOrThrow(LinkDbHelper.COLUMN_TITLE));
-        String url = cursor.getString(cursor.getColumnIndexOrThrow(LinkDbHelper.COLUMN_URL));
-        String summary = cursor.getString(cursor.getColumnIndexOrThrow(LinkDbHelper.COLUMN_SUMMARY));
-        String sourceApp = cursor.getString(cursor.getColumnIndexOrThrow(LinkDbHelper.COLUMN_SOURCE_APP));
-        String originalIntent = cursor.getString(cursor.getColumnIndexOrThrow(LinkDbHelper.COLUMN_ORIGINAL_INTENT));
-        String targetActivity = cursor.getString(cursor.getColumnIndexOrThrow(LinkDbHelper.COLUMN_TARGET_ACTIVITY));
-        long timestamp = cursor.getLong(cursor.getColumnIndexOrThrow(LinkDbHelper.COLUMN_TIMESTAMP));
-        boolean isPinned = cursor.getInt(cursor.getColumnIndexOrThrow("is_pinned")) == 1;
-        int clickCount = cursor.getInt(cursor.getColumnIndexOrThrow("click_count"));  // 读取 click_count 字段
-
-
-        LinkItem item = new LinkItem(title, url, sourceApp, originalIntent, targetActivity, timestamp);
-        item.setId(id);
-        item.setSummary(summary);
-        item.setPinned(isPinned);
-        item.setClickCount(clickCount);
-        return item;
     }
 
     // 辅助方法：生成占位符

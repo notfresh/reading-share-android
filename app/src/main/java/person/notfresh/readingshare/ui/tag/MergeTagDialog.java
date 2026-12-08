@@ -280,7 +280,7 @@ public class MergeTagDialog extends DialogFragment {
             LinkItem item = linkDao.getLinkById(id);
             if (item == null) continue;
             try {
-                LinkSync.recordUpdate(item);
+                LinkSync.recordUpdate(item, linkDao);
             } catch (Throwable t) {
                 // 事件日志失败不该让合并回滚(DB 已提交),但要把栈留下来 ——
                 // EventLogClient.get() 在未 init 时抛 EventLogException(2.3.24)

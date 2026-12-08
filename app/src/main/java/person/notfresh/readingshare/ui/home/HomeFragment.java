@@ -902,7 +902,7 @@ public class HomeFragment extends Fragment implements LinksAdapter.OnLinkActionL
         linkDao.updateLinkTitle(oldLink.getUrl(), newTitle);
         LinkItem snap = oldLink;
         snap.setTitle(newTitle);
-        LinkSync.recordUpdate(snap);
+        LinkSync.recordUpdate(snap, linkDao);
         // 退出洗牌模式（新增/删除链接后按时间排序显示）
         if (isShuffleMode) {
             isShuffleMode = false;
@@ -916,7 +916,7 @@ public class HomeFragment extends Fragment implements LinksAdapter.OnLinkActionL
     //@Override
     public void addTagToLink(LinkItem item, String tag) {
         linkDao.addTagToLink(item.getId(), tag);
-        LinkSync.recordUpdate(item);
+        LinkSync.recordUpdate(item, linkDao);
         // 统一刷新：根据是否有标签筛选来决定刷新方式
         refreshLinksList();
         // 如果标签区域可见，重新加载标签（更新标签计数）
@@ -933,7 +933,7 @@ public class HomeFragment extends Fragment implements LinksAdapter.OnLinkActionL
     //@Override
     public void updateLinkTags(LinkItem item) {
         linkDao.updateLinkTags(item);
-        LinkSync.recordUpdate(item);
+        LinkSync.recordUpdate(item, linkDao);
         // 统一刷新：根据是否有标签筛选来决定刷新方式
         refreshLinksList();
         // 如果标签区域可见，重新加载标签（更新标签计数）

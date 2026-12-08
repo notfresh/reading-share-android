@@ -406,7 +406,9 @@ public final class AgentTools {
             return;
         }
         try {
-            LinkSync.recordUpdate(item);
+            // 传 dao —— payload 里的 is_pinned 从库里读真值，
+            // 不用调用方手上可能过期的 item（漏读 is_pinned 列的旧对象）。
+            LinkSync.recordUpdate(item, linkDao);
         } catch (Exception e) {
             // 埋点失败不该让整个工具失败 —— 数据已经写进库了
             Log.e(TAG, "记录事件日志失败: " + item.getId(), e);
