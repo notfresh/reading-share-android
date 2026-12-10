@@ -143,6 +143,19 @@ public class MainActivity extends AppCompatActivity {
                 }, 250);
             });
 
+            // 头像旁的「浏览历史」入口(2.8.6)
+            // 注意:整块头部都挂了「跳个人主页」的点击,这里要拦掉冒泡,
+            // 否则点历史按钮会同时跳个人主页。
+            View historyButton = headerView.findViewById(R.id.nav_header_history);
+            if (historyButton != null) {
+                historyButton.setOnClickListener(v -> {
+                    drawer.closeDrawer(GravityCompat.START);
+                    new Handler().postDelayed(() -> {
+                        startActivity(new Intent(this, LinksHistoryActivity.class));
+                    }, 250);
+                });
+            }
+
             // 处理分享意图
             handleIntent(getIntent());
 

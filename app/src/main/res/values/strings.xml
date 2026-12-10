@@ -6,6 +6,7 @@
     <string name="nav_header_title">读享</string>
     <string name="nav_header_subtitle">reading.share@example.com</string>
     <string name="nav_header_desc">导航头部</string>
+    <string name="nav_header_history_desc">浏览历史</string>
     <string name="action_settings">设置</string>
 
     <string name="menu_home">链接</string>

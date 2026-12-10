@@ -1,3 +1,32 @@
+# 2.8.6
+
+抽屉头部:头像旁边加「浏览历史」入口。
+
+**问题**
+- 浏览历史只能从设置页(「浏览历史」按钮)或 WebView 菜单进,抽屉里没有入口
+- 抽屉是最常用的导航入口,历史却是「藏起来的」
+
+**改动**
+- `nav_header_main.xml`:头像与新增按钮包进一层横向 LinearLayout(底部对齐)
+  - 按钮 = `ImageButton` 44dp,`?attr/selectableItemBackgroundBorderless` 背景(带水波纹反馈)
+  - 白色 tint(抽屉头图是深蓝底 `@color/primary`)
+- 新图标 `drawable/ic_browse_history.xml`:三条列表横线 + 右下角时钟角标
+  - **刻意不撞 `ic_history`**(那个是「整枚时钟 + 回转箭头」,已被 AI 对话历史占用,见 `menu/agent_menu.xml`)
+  - 两者主形不同:一个是横线列表,一个是整枚时钟
+  - 形状用浏览器模板自检过(24/36/48/56/96px,浅底黑 icon + 深底白 icon)
+- `MainActivity.java`:接线到 `LinksHistoryActivity`
+  - **冒泡坑**:整块抽屉头部都挂了「跳个人主页」的点击(`MainActivity.java:138`),新增按钮必须消费自己的点击,否则点历史会同时跳个人主页。`ImageButton` 默认 `clickable=true` 会消费 DOWN/UP,父级 `onClick` 不触发
+  - 沿用工程既有写法:先 `closeDrawer` 再延迟 250ms 启动 Activity(等抽屉关闭动画)
+- 新增 string `nav_header_history_desc`
+
+**验证**
+- `assembleDebug` BUILD SUCCESSFUL(12 个 task 实际执行)
+- `aapt2 dump xmltree` 确认进了 APK:`ImageButton` + `src=ic_browse_history` + `tint=白` + id + contentDescription 全在
+- 全套 238 tests / 2 failed(2 个均为既有失败:`EventLogClientTest` / `SyncApiClientTest`,与本次改动无关)
+- **未验证**:按钮的实际视觉位置与点击行为需要真机确认
+
+---
+
 # 2.8.5
 
 修复:本机置顶的链接很快就被取消掉。

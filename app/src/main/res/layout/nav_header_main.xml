@@ -12,15 +12,36 @@
     android:paddingBottom="@dimen/activity_vertical_margin"
     android:theme="@style/ThemeOverlay.AppCompat.Dark">
 
-    <de.hdodenhof.circleimageview.CircleImageView
-        android:id="@+id/nav_header_image"
-        android:layout_width="64dp"
-        android:layout_height="64dp"
-        android:contentDescription="@string/nav_header_desc"
-        android:paddingTop="@dimen/nav_header_vertical_spacing"
-        android:src="@mipmap/ic_launcher"
-        app:civ_border_width="2dp"
-        app:civ_border_color="@android:color/white"/>
+    <!-- 头像行:头像 + 右侧的浏览历史入口(横向排,底部对齐) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="bottom"
+        android:orientation="horizontal">
+
+        <de.hdodenhof.circleimageview.CircleImageView
+            android:id="@+id/nav_header_image"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:contentDescription="@string/nav_header_desc"
+            android:paddingTop="@dimen/nav_header_vertical_spacing"
+            android:src="@mipmap/ic_launcher"
+            app:civ_border_width="2dp"
+            app:civ_border_color="@android:color/white"/>
+
+        <!-- 浏览历史入口:头像右侧 -->
+        <ImageButton
+            android:id="@+id/nav_header_history"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="12dp"
+            android:layout_marginBottom="@dimen/nav_header_vertical_spacing"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/nav_header_history_desc"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_browse_history"
+            app:tint="@android:color/white" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/nav_header_username"
