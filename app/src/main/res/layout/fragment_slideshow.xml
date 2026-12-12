@@ -24,6 +24,15 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"/>
 
+        <!-- 阅读页数据来源区块的宿主容器(2.8.7):
+             原来该区块由 ReaderSourceSectionBinder 直接 addView 到 ScrollView 根容器末尾,
+             于是落在设置页最底部。放到启动页下拉正下方,跟「启动页」归在一起。 -->
+        <LinearLayout
+            android:id="@+id/reader_source_host"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"/>
+
         <CheckBox
             android:id="@+id/show_mail_fab_checkbox"
             android:layout_width="wrap_content"

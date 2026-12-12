@@ -1,3 +1,38 @@
+# 2.8.7
+
+设置页:「阅读页数据来源」区块从页面最底部移到「选择默认启动页」下方。
+
+**问题**
+- 阅读来源(来源类型 + 具体项两个下拉)原先落在设置页最底部,要滚过十几屏才看得见
+- 它跟「启动页」是一对(都是决定打开后进哪个页/读什么),却隔得很远
+
+**根因**
+- 该区块是运行时动态插入的:`ReaderSourceSectionBinder.bind()` 里
+  `sectionContainer(root)` 返回的是 ScrollView 的**根容器**,
+  于是 `container.addView(sectionTitle)` + 两个 `Dropdown.attach(ctx, container)`
+  全都追加到了末尾 —— 位置由代码决定,布局改不了
+
+**改动**
+- `fragment_slideshow.xml`:在 `default_tab_dropdown_host` 正下方新增专用宿主
+  `reader_source_host`(LinearLayout)
+- `ReaderSourceSectionBinder.sectionContainer()`:改为取 `R.id.reader_source_host`,
+  不再取 ScrollView 根容器 —— **位置改由布局决定,代码只管往里填**
+- 区块标题的 24dp topMargin 正好作为与上方「启动页」下拉的间隔,不用额外调
+
+**为什么不用「按索引插到第 N 个位置」**:那要把「插在哪」这种布局知识写回代码,
+以后有人调整设置页顺序就会错位。专用宿主容器 = 位置归布局、代码不猜。
+
+**验证**
+- `assembleDebug` BUILD SUCCESSFUL(12 个 task 实际执行)
+- `aapt2 dump xmltree` 确认进了 APK 且顺序正确:
+  TextView(「选择默认启动页」) → LinearLayout(default_tab_dropdown_host)
+  → LinearLayout(reader_source_host) → CheckBox
+  id 值交叉核对:reader_source_host=0x7f090285,紧随 default_tab_dropdown_host=0x7f09011b 之后
+- 全套 238 tests / 2 failed(2 个均为既有失败:`EventLogClientTest` / `SyncApiClientTest`)
+- **未验证**:实际视觉位置与间距需真机确认
+
+---
+
 # 2.8.6
 
 抽屉头部:头像旁边加「浏览历史」入口。

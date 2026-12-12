@@ -176,11 +176,16 @@ public final class ReaderSourceSectionBinder {
         return title;
     }
 
+    /**
+     * 找到本区块的宿主容器。
+     *
+     * <p>2.8.7：改为取布局里预留的 {@code reader_source_host}（位于「选择默认启动页」
+     * 正下方）。原来这里取的是 ScrollView 的根容器，本区块被 addView 追加到末尾，
+     * 于是落在设置页最底部；改成专用宿主后位置由布局决定。</p>
+     */
     private static ViewGroup sectionContainer(View root) {
         if (!(root instanceof ScrollView)) return null;
-        ScrollView scroll = (ScrollView) root;
-        if (scroll.getChildCount() == 0) return null;
-        View child = scroll.getChildAt(0);
-        return child instanceof ViewGroup ? (ViewGroup) child : null;
+        View host = root.findViewById(R.id.reader_source_host);
+        return host instanceof ViewGroup ? (ViewGroup) host : null;
     }
 }
