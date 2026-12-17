@@ -1,3 +1,45 @@
+# 2.8.8
+
+WebView/阅读页打标签:标签不再打到别的链接上,库里没有的链接会自动创建。
+
+**问题**
+- 在 A 页里点进 B 页(比如文章页里点开另一篇文章),再点「加标签」
+- 标签被打到了 **A** 上,B 永远不会被创建 —— 用户以为"没存"的那条,实际记在了上一条头上
+- 附带:WebView 路径打的标签**完全不产生同步事件**,另一端永远收不到
+
+**根因**
+- `AddTagDialog.saveToDao()` 无条件信任 `target.linkId()`
+- 而 linkId 来自「队列里那条链接」
+  (`WebViewActivity.contextIds[currentIndex]` / `ReaderFragment.currentLinkId`),
+  **页内跳转后它并不会变** —— 它是队列身份,不是当前页面身份
+- 于是「库里没有这条链接 → 按当前页 URL 新建」那个分支永远走不到
+- 回归点:2.3.21.1(`6424f91`)把三份内联弹窗收敛成共享 `AddTagDialog` 时,
+  旧内联版是「只看 URL、库里没有就 insertLink」,收敛时把「按 linkId 定位」带进来了
+
+**改动**
+- 新增 `util/PageLinkIdentity` —— 身份判定规则(纯函数,可单测):
+  库里那条的 URL 必须与「当前页 URL」或「重定向前原 URL」一致才算同一页。
+  两条候选的用法与 §27.4 重定向白名单一致(短链 302 时库里存短链、页面已是真页)
+- `AddTagDialog.resolveLinkId()` 改为三级判定:
+  ① linkId 指向的记录 URL 对得上 → 就是它
+  ② linkId 无效或 URL 对不上 → 按当前页 URL 查,查不到再按原 URL 查
+  ③ 都查不到 → null = 库里没有这条链接 → **按当前页 URL 新建一条**
+- `saveToDao()` 补同步埋点:新建走 `LinkSync.recordCreate(item)`,
+  改标签走 `LinkSync.recordUpdate(item, dao)`(带 dao 版本从库里读 pinned 真值,
+  避免把「未置顶」这个假值同步出去冲掉对端置顶 —— §36 的教训)
+
+**验证**
+- 新增 `util/PageLinkIdentityTest`(7 个用例)覆盖:
+  URL 完全一致 / 页内跳到另一篇 / 短链 302 匹配原 URL / 空值 / 只靠原 URL 匹配
+- `clean assembleDebug` BUILD SUCCESSFUL(**47/47 tasks executed**,非 UP-TO-DATE)
+- 全套 245 tests / 2 failed —— 2 个均为**既有基线失败**:
+  `EventLogClientTest.paging_walks_full_stream_in_order` +
+  `SyncApiClientTest.shouldEncryptRemoteAndMalformedAddresses`
+  (用 `git stash` 撤掉本次改动复跑,同样失败 → 非本次引入)
+- **未验证**:真机上的重定向场景(302 短链 / 页内跳文章)需实机确认
+
+---
+
 # 2.8.7
 
 设置页:「阅读页数据来源」区块从页面最底部移到「选择默认启动页」下方。
