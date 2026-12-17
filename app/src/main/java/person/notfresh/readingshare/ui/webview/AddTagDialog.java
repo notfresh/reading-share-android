@@ -26,7 +26,9 @@ import java.util.concurrent.Executors;
 import person.notfresh.readingshare.R;
 import person.notfresh.readingshare.db.DbConnection;
 import person.notfresh.readingshare.db.LinkDao;
+import person.notfresh.readingshare.links.LinkSync;
 import person.notfresh.readingshare.model.LinkItem;
+import person.notfresh.readingshare.util.PageLinkIdentity;
 import person.notfresh.readingshare.util.RecentTagsManager;
 import person.notfresh.readingshare.util.TagRecommender;
 import person.notfresh.readingshare.util.TagSuggestionHelper;
@@ -48,9 +50,14 @@ import person.notfresh.readingshare.util.TagSuggestionHelper;
  *       （它还要 notifyDataSetChanged + 记事件日志）。</li>
  * </ul>
  *
- * <p><b>链接归属</b>：有 linkId 就用它（页面重定向不改变链接身份）；没有才按 URL 查。
- * 页面被 302 重定向过时当前 URL 查不到，会退回重定向前原 URL 再查一次
+ * <p><b>链接归属</b>：<b>以「当前页面 URL」为准，linkId 只是候选</b>（2026-12 修）。
+ * 页面重定向（302 短链）时当前 URL 查不到，会退回重定向前原 URL 再查一次
  * （与 {@link EditTitleDialog} 同一条规则）。</p>
+ *
+ * <p><b>为什么不能无条件信 linkId</b>：linkId 来自「队列里那条链接」
+ * （{@code WebViewActivity.contextIds[currentIndex]} / {@code ReaderFragment.currentLinkId}），
+ * <b>页内跳到别的文章后它并不会变</b>。曾经无条件用它定位，导致在 B 页加标签时
+ * 标签被打到 A 上，而 B 永远不会被创建 —— 判据见 {@link PageLinkIdentity}。</p>
  */
 public final class AddTagDialog {
 
@@ -100,12 +107,9 @@ public final class AddTagDialog {
         final Context app = ctx.getApplicationContext();
         IO.execute(() -> {
             List<String> existing = new ArrayList<>();
-            Long linkId = target.linkId();
             try {
                 LinkDao dao = new LinkDao(DbConnection.get(app).writable());
-                if (linkId == null || linkId <= 0) {
-                    linkId = resolveLinkId(dao, target);
-                }
+                Long linkId = resolveLinkId(dao, target);
                 if (linkId != null && linkId > 0) {
                     existing.addAll(dao.getLinkTags(linkId));
                 }
@@ -118,17 +122,52 @@ public final class AddTagDialog {
     }
 
     /**
+     * 定位「当前页面」对应的那条链接 —— <b>按 URL 校验，不无条件信 linkId</b>。
+     *
+     * <p>三级判定（2026-12 修「页内跳转后打标签打到别的链接上」）：
+     * <ol>
+     *   <li>linkId 指向的记录，URL 与当前页（或重定向前原 URL）一致 → 就是它；</li>
+     *   <li>linkId 无效或 URL 对不上 → 按当前页 URL 查（短链 302 场景：库里存短链，
+     *       当前页已是真页 → 再查一次原 URL）；</li>
+     *   <li>都查不到 → 返回 null（调用方按「库里没有这条链接」新建）。</li>
+     * </ol>
+     */
+    private static Long resolveLinkId(LinkDao dao, PageTarget target) {
+        Long candidate = target.linkId();
+        if (candidate != null && candidate > 0) {
+            LinkItem row = safeGetLinkById(dao, candidate);
+            if (row != null && PageLinkIdentity.matches(
+                    row.getUrl(), target.url(), target.originalUrl())) {
+                return candidate;
+            }
+            // linkId 指的是「队列里那条」，页内跳转后 URL 对不上 → 当作没命中
+            Log.d(TAG, "linkId=" + candidate + " url mismatch (page=" + target.url()
+                    + ", row=" + (row == null ? "null" : row.getUrl()) + "), fall through to URL lookup");
+        }
+        return resolveLinkIdByUrl(dao, target);
+    }
+
+    /**
      * 按 URL 解析链接 id；当前 URL 查不到再退回重定向前原 URL。
      *
      * <p>短链/302 场景下库里存的是短链、页面当前 URL 已是真页，只查前者会漏。</p>
      */
-    private static Long resolveLinkId(LinkDao dao, PageTarget target) {
+    private static Long resolveLinkIdByUrl(LinkDao dao, PageTarget target) {
         Long id = safeGetLinkIdByUrl(dao, target.url());
         if (id == null && target.originalUrl() != null
                 && !target.originalUrl().equals(target.url())) {
             id = safeGetLinkIdByUrl(dao, target.originalUrl());
         }
         return id;
+    }
+
+    private static LinkItem safeGetLinkById(LinkDao dao, long linkId) {
+        try {
+            return dao.getLinkById(linkId);
+        } catch (Exception e) {
+            Log.e(TAG, "getLinkById failed id=" + linkId, e);
+            return null;
+        }
     }
 
     private static Long safeGetLinkIdByUrl(LinkDao dao, String url) {
@@ -242,19 +281,30 @@ public final class AddTagDialog {
         input.setSelection(input.getText().length());
     }
 
-    /** 按 DAO 落库（WebView 页路径）：有 linkId 用 id，没有则按当前页面 URL 新建一条。 */
+    /**
+     * 按 DAO 落库（WebView 页路径）。
+     *
+     * <p><b>定位规则</b>（2026-12 修）：先按 {@link #resolveLinkId} 定位到「当前页面
+     * 对应的那条链接」；定位不到 = 库里没有这条链接 → <b>按当前页 URL 新建一条</b>
+     * （旧行为：只按 URL 判定时才有这步；后来改成无条件信 linkId 后这步形同虚设，
+     * 页内跳转后标签全打到队列里那条上）。</p>
+     *
+     * <p><b>同步埋点</b>（2026-12 补）：本路径此前<b>完全不产生同步事件</b> ——
+     * WebView 里打的标签、顺带新建的链接，另一端永远收不到。新建走
+     * {@link LinkSync#recordCreate}，已有链接改标签走 {@link LinkSync#recordUpdate}。</p>
+     */
     private static void saveToDao(final Context ctx, final PageTarget target,
                                   final List<String> tags, final List<String> previousTags) {
         final Context app = ctx.getApplicationContext();
         IO.execute(() -> {
             String message = null;
+            boolean created = false;
             try {
                 LinkDao dao = new LinkDao(DbConnection.get(app).writable());
-                Long linkId = target.linkId();
-                if (linkId == null || linkId <= 0) {
-                    linkId = resolveLinkId(dao, target);
-                }
-                LinkItem item = linkId != null && linkId > 0 ? dao.getLinkById(linkId) : null;
+                Long linkId = resolveLinkId(dao, target);
+                LinkItem item = linkId != null && linkId > 0
+                        ? safeGetLinkById(dao, linkId) : null;
+
                 if (item == null && target.url() != null && !target.url().isEmpty()) {
                     // 库里没有这条链接：按当前页面新建一条
                     String title = target.title() != null && !target.title().isEmpty()
@@ -264,6 +314,7 @@ public final class AddTagDialog {
                     item.setSummary("");
                     long id = dao.insertLink(item);
                     item.setId(id);
+                    created = true;
                 }
                 if (item != null) {
                     item.setTags(new ArrayList<>(tags));
@@ -272,6 +323,14 @@ public final class AddTagDialog {
                     added.removeAll(previousTags);
                     if (!added.isEmpty()) {
                         RecentTagsManager.addRecentTags(app, added);
+                    }
+                    // 同步埋点：新建走 create，改标签走 update。
+                    // recordUpdate(item, dao) 从库里读 pinned 真值，避免把「未置顶」
+                    // 这个假值同步出去冲掉对端置顶（§36 的教训）。
+                    if (created) {
+                        LinkSync.recordCreate(item);
+                    } else {
+                        LinkSync.recordUpdate(item, dao);
                     }
                     message = app.getString(R.string.reader_action_tag_saved, String.join(", ", tags));
                 }
