@@ -1,3 +1,68 @@
+# 2.8.12
+
+agent 确认弹窗:链接 id 与标题**同时**显示 —— id 保持原值,标题另起一行。
+
+**问题**
+- 2.8.11 把弹窗里的 `link_id` 直接替换成了标题,id 不见了
+- id 对 LLM 有用(它是参数原值),对用户意义不大 —— 两者应该都要
+
+**改动**
+- `AgentToolDetail.describe()` 改为:`link_id` 行原样输出,紧跟其后追加
+  `link_title` 行;标题查不到就不出这一行(不留空行)
+
+---
+
+# 2.8.11
+
+agent 新增 `delete_link` 工具;确认弹窗里的链接显示标题。
+
+**新增**
+- `delete_link(link_id)` —— 删除一条链接,和用户手动删除走同一条路:
+  `LinkDao.deleteLink(id)` + `LinkSync.recordDelete(item)`
+  (delete 是 tombstone,按 URL 作 entity_id,跨端自动同步)
+- `requiresConfirm=true` —— 执行前弹确认框,用户点头才真删
+- 新增 `ui/agent/AgentToolDetail` —— 确认弹窗文案格式化(纯逻辑,可单测);
+  JSON 解析留在弹窗层(JVM 单测里 org.json 是 stub)
+
+---
+
+# 2.8.10
+
+修 WebView/阅读页打标签必崩 + 改标题必崩。
+
+**问题**
+- 打标签 / 改标题一律弹「保存标签失败」,链接也不入库
+- 崩在:后台线程(`add-tag-dialog`)调 `ReaderFragment.url()` → `webView.getUrl()`
+- Android 规定 WebView 方法只能在创建它的线程(主线程)上调用
+
+**根因**
+- 两个宿主的 `PageTarget.url()` 实现都读了 `webView.getUrl()`
+- 2.8.8 把判定改成「先按 URL 校验 linkId」后,必然要调 `target.url()` → 崩
+- 2.8.7 老写法先取 `target.linkId()`(`currentLinkId`,不碰 WebView),
+  链接存在时 `target.url()` 因 `item == null` 短路**根本不会被求值** → 不崩
+- 这是 2.8.8 引入的回归,不是老 bug
+
+**改动**
+- 新增 `ui/webview/PageTargetSnapshot` —— 主线程(弹窗打开时)把
+  `linkId/url/originalUrl/title` 拍成不可变快照,后台线程只读快照
+- `AddTagDialog` / `EditTitleDialog` 改用快照(`EditTitleDialog` 同病,一并修)
+
+---
+
+# 2.8.9
+
+打标签失败时弹诊断弹窗 + 异常写剪贴板 —— 取证用,不是修复。
+
+**背景**
+- 2.8.8 改完用户反馈「还是标签保存失败」,但读代码看不出错
+- 手上只有「读代码」和「读服务端」两条路,都拿不到用户手机上的真实报错
+
+**改动**
+- `AddTagDialog` 失败分支收集现场(异常类名 + 完整堆栈 + linkId/url/originalUrl/title)
+- 失败时弹「保存标签失败(诊断)」对话框,内容同时写进剪贴板(`CrashClipboard`)
+
+---
+
 # 2.8.8
 
 WebView/阅读页打标签:标签不再打到别的链接上,库里没有的链接会自动创建。
