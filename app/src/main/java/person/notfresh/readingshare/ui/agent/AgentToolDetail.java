@@ -14,16 +14,20 @@ import java.util.Map;
  * 会抛 not mocked(仓库既有约定,见 SyncFieldPolicyTest)。JSON 解析留在弹窗层,
  * 这里只处理已经解析好的键值对 —— 纯 Java,可直接单测。</p>
  *
- * <p><b>核心规则(用户拍板)</b>:所有涉及链接的操作都显示**标题**,
- * 不显示 id —— id 对用户没有实际意义。</p>
+ * <p><b>核心规则(用户拍板)</b>:链接相关操作要**同时**看到 id 和标题 ——
+ * id 维持原值不变(LLM 传的参数原样回显),标题作为 {@code link_title}
+ * 另起一行紧跟其后。</p>
  */
 public final class AgentToolDetail {
 
     /** 标题查不到时的兜底文案。 */
     public static final String UNTITLED = "未命名";
 
-    /** 参数名:链接 id。显示时换成标题。 */
+    /** 参数名:链接 id。值原样显示,不改。 */
     public static final String KEY_LINK_ID = "link_id";
+
+    /** 参数名:链接标题。由查库结果补出来,不在 LLM 传的参数里。 */
+    public static final String KEY_LINK_TITLE = "link_title";
 
     private AgentToolDetail() {
     }
@@ -42,25 +46,19 @@ public final class AgentToolDetail {
         sb.append('\n');
         if (params != null) {
             for (Map.Entry<String, String> e : params.entrySet()) {
-                sb.append(e.getKey()).append(": ")
-                        .append(formatValue(e.getKey(), e.getValue(), linkTitle))
-                        .append('\n');
+                sb.append(e.getKey()).append(": ").append(e.getValue()).append('\n');
+                // link_id 后面紧跟一行标题 —— id 保持原值,标题另起一行
+                if (KEY_LINK_ID.equals(e.getKey()) && hasTitle(linkTitle)) {
+                    sb.append(KEY_LINK_TITLE).append(": ").append(linkTitle.trim()).append('\n');
+                }
             }
         }
         return sb.toString().trim();
     }
 
-    /**
-     * 单个参数值的展示文本。
-     *
-     * <p>{@code link_id} 换成链接标题(用户拍板:id 无意义)。
-     * 标题为空时退回 id —— 宁可显示 id 也不要让用户看到空值。</p>
-     */
-    private static String formatValue(String key, String value, String linkTitle) {
-        if (KEY_LINK_ID.equals(key) && linkTitle != null && !linkTitle.trim().isEmpty()) {
-            return linkTitle.trim();
-        }
-        return value;
+    /** 标题是否可用(非 null 且非空白)。 */
+    private static boolean hasTitle(String title) {
+        return title != null && !title.trim().isEmpty();
     }
 
     /**
