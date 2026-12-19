@@ -44,14 +44,19 @@ public final class EditTitleDialog {
 
     public static void show(final Context ctx, final PageTarget target, final OnUpdated onUpdated) {
         if (ctx == null || target == null) return;
-        if (target.linkId() == null && (target.url() == null || target.url().isEmpty())) {
+        // 主线程拍快照 —— target.url()/title() 要读 WebView,只能在主线程取。
+        // 后台线程用快照,不再触碰 WebView(与 AddTagDialog 同一条规则:
+        // 曾在 IO 线程调 target.url() → RuntimeException "A WebView method
+        // was called on thread 'edit-title-dialog'")。
+        PageTarget snapshot = PageTargetSnapshot.capture(target);
+        if (snapshot.linkId() == null && (snapshot.url() == null || snapshot.url().isEmpty())) {
             Toast.makeText(ctx, R.string.reader_action_no_url, Toast.LENGTH_SHORT).show();
             return;
         }
 
         final EditText input = new EditText(ctx);
         input.setInputType(InputType.TYPE_CLASS_TEXT);
-        input.setText(target.title() == null ? "" : target.title());
+        input.setText(snapshot.title() == null ? "" : snapshot.title());
         input.setSelectAllOnFocus(true);
 
         new AlertDialog.Builder(ctx)
@@ -63,7 +68,7 @@ public final class EditTitleDialog {
                         Toast.makeText(ctx, R.string.reader_action_title_empty, Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    save(ctx, target, newTitle, onUpdated);
+                    save(ctx, snapshot, newTitle, onUpdated);
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .show();

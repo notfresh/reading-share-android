@@ -94,12 +94,18 @@ public final class AddTagDialog {
                             List<String> existingTags, OnSaved onSaved) {
         if (ctx == null || target == null) return;
 
+        // 主线程拍快照 —— target.url()/originalUrl()/title() 要读 WebView,
+        // 只能在主线程取。后台线程用快照,不再触碰 WebView(2026-12 修:
+        // 曾在 IO 线程调 target.url() → RuntimeException "A WebView method
+        // was called on thread 'add-tag-dialog'")。
+        PageTarget snapshot = PageTargetSnapshot.capture(target);
+
         // 外部已给标签（列表页）→ 直接弹；否则回 IO 线程查 DAO
         if (existingTags != null) {
-            present(ctx, target, existingTags, onSaved);
+            present(ctx, snapshot, existingTags, onSaved);
             return;
         }
-        loadThenPresent(ctx, target, onSaved);
+        loadThenPresent(ctx, snapshot, onSaved);
     }
 
     /** 查 DAO 拿已有标签，再回主线程弹窗。 */
