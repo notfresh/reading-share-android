@@ -28,6 +28,7 @@ import person.notfresh.readingshare.db.DbConnection;
 import person.notfresh.readingshare.db.LinkDao;
 import person.notfresh.readingshare.links.LinkSync;
 import person.notfresh.readingshare.model.LinkItem;
+import person.notfresh.readingshare.util.CrashClipboard;
 import person.notfresh.readingshare.util.PageLinkIdentity;
 import person.notfresh.readingshare.util.RecentTagsManager;
 import person.notfresh.readingshare.util.TagRecommender;
@@ -299,6 +300,8 @@ public final class AddTagDialog {
         IO.execute(() -> {
             String message = null;
             boolean created = false;
+            Throwable failure = null;
+            String failureDetail = null;
             try {
                 LinkDao dao = new LinkDao(DbConnection.get(app).writable());
                 Long linkId = resolveLinkId(dao, target);
@@ -333,15 +336,74 @@ public final class AddTagDialog {
                         LinkSync.recordUpdate(item, dao);
                     }
                     message = app.getString(R.string.reader_action_tag_saved, String.join(", ", tags));
+                } else {
+                    // item 拿不到 → 拿不到 URL 就既定位不了也新建不了
+                    failureDetail = "定位失败: item==null 且无法按 url 新建\n"
+                            + "linkId=" + target.linkId()
+                            + "\nurl=" + target.url()
+                            + "\noriginalUrl=" + target.originalUrl()
+                            + "\ntitle=" + target.title();
                 }
             } catch (Exception e) {
                 Log.e(TAG, "save tags failed", e);
+                failure = e;
+                failureDetail = "异常: " + e.getClass().getName() + ": " + e.getMessage()
+                        + "\nlinkId=" + target.linkId()
+                        + "\nurl=" + target.url()
+                        + "\noriginalUrl=" + target.originalUrl();
             }
             final String result = message;
-            MAIN.post(() -> Toast.makeText(app,
-                    result != null ? result : app.getString(R.string.reader_action_tag_failed),
-                    Toast.LENGTH_SHORT).show());
+            final Throwable err = failure;
+            final String detail = failureDetail;
+            MAIN.post(() -> {
+                if (result != null) {
+                    Toast.makeText(app, result, Toast.LENGTH_SHORT).show();
+                } else {
+                    showFailureDialog(app, detail, err);
+                }
+            });
         });
+    }
+
+    /**
+     * 失败详情弹窗 —— 2026-12 临时取证用。
+     *
+     * <p>把「保存标签失败」背后的真实原因（异常栈 / 定位状态）直接摊开给用户看，
+     * 并复制到剪贴板：用户截图或粘贴即可定位断点，不用连 adb / logcat。</p>
+     */
+    private static void showFailureDialog(Context app, String detail, Throwable err) {
+        StringBuilder sb = new StringBuilder();
+        if (detail != null) {
+            sb.append(detail);
+        }
+        if (err != null) {
+            sb.append("\n\n--- stack ---\n");
+            java.io.StringWriter w = new java.io.StringWriter();
+            err.printStackTrace(new java.io.PrintWriter(w));
+            sb.append(w.toString());
+        }
+        final String text = sb.toString();
+
+        // 同时写剪贴板：截图之外还有一份可粘贴的文本
+        try {
+            CrashClipboard.copyException(app, "add-tag-failed",
+                    err != null ? err : new Exception(text));
+        } catch (Throwable ignored) {
+            // 剪贴板失败不影响弹窗
+        }
+
+        Toast.makeText(app, app.getString(R.string.reader_action_tag_failed),
+                Toast.LENGTH_SHORT).show();
+
+        try {
+            new AlertDialog.Builder(app)
+                    .setTitle("保存标签失败（诊断）")
+                    .setMessage(text)
+                    .setPositiveButton(R.string.link_dialog_close, null)
+                    .show();
+        } catch (Throwable ignored2) {
+            // 弹窗失败不二次抛
+        }
     }
 
     private static List<String> splitTags(String raw) {
