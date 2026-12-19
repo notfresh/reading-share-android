@@ -7,8 +7,18 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 import person.notfresh.readingshare.R;
 import person.notfresh.readingshare.agent.bridge.MainThreadConfirmGate;
+import person.notfresh.readingshare.db.DbConnection;
+import person.notfresh.readingshare.db.LinkDao;
+import person.notfresh.readingshare.model.LinkItem;
 
 /**
  * 写操作确认弹窗 —— 把"agent 想干什么"用中文说清楚,让用户能判断。
@@ -17,6 +27,9 @@ import person.notfresh.readingshare.agent.bridge.MainThreadConfirmGate;
  * AlertDialog 的默认按钮(setPositiveButton)点击即 dismiss,回调回来时
  * 宿主可能已 detach —— reading-share §30 踩过的坑。这里用普通 AlertDialog
  * + 布局内按钮,行为可控。</p>
+ *
+ * <p><b>链接一律显示标题</b>(用户拍板):link_id 对用户没有实际意义,
+ * 弹窗里换成链接标题。文案规则见 {@link AgentToolDetail}。</p>
  */
 public class AgentConfirmDialog implements MainThreadConfirmGate.ConfirmDialogPresenter {
 
@@ -56,22 +69,56 @@ public class AgentConfirmDialog implements MainThreadConfirmGate.ConfirmDialogPr
      *
      * <p>不直接展示原始 JSON —— 用户看到的是"给链接 42 添加标签「小红书」"
      * 这种句子,而不是 {@code {"link_id":42,"tag":"小红书"}}。</p>
+     *
+     * <p><b>link_id 换成链接标题</b>(用户拍板:显示 id 没实际作用)。
+     * 查库在主线程做 —— 弹窗本来就在主线程,单行主键查询不卡。</p>
      */
     private String buildDetail(String toolName, String argsJson) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(toolName);
-        sb.append('\n');
+        Map<String, String> params = parseArgs(argsJson);
+        return AgentToolDetail.describe(toolName, params, resolveLinkTitle(params));
+    }
+
+    /**
+     * 把参数 JSON 拆成有序键值对 —— 解析失败就当空参数。
+     *
+     * <p>JSON 解析留在 UI 层(这里有 org.json),格式化规则在
+     * {@link AgentToolDetail}(纯逻辑,可单测)。</p>
+     */
+    private Map<String, String> parseArgs(String argsJson) {
+        Map<String, String> params = new LinkedHashMap<>();
         try {
-            org.json.JSONObject args = new org.json.JSONObject(
-                    argsJson == null ? "{}" : argsJson);
-            java.util.Iterator<String> keys = args.keys();
+            JSONObject args = new JSONObject(argsJson == null ? "{}" : argsJson);
+            Iterator<String> keys = args.keys();
             while (keys.hasNext()) {
                 String key = keys.next();
-                sb.append(key).append(": ").append(args.optString(key)).append('\n');
+                params.put(key, args.optString(key));
             }
-        } catch (org.json.JSONException e) {
-            sb.append(argsJson);
+        } catch (JSONException e) {
+            android.util.Log.w("AgentConfirmDialog", "参数 JSON 解析失败", e);
         }
-        return sb.toString().trim();
+        return params;
+    }
+
+    /**
+     * 查 link_id 对应的链接标题 —— 查不到返回 null(弹窗退回显示 id)。
+     *
+     * <p>查库失败不能让弹窗崩掉 —— 确认流程挂了就等于 agent 写操作全废。</p>
+     */
+    private String resolveLinkTitle(Map<String, String> params) {
+        long linkId = AgentToolDetail.linkIdOf(params);
+        if (linkId <= 0) {
+            return null;
+        }
+        try {
+            LinkDao dao = new LinkDao(DbConnection.get(context).writable());
+            LinkItem item = dao.getLinkById(linkId);
+            if (item == null) {
+                return null;
+            }
+            return AgentToolDetail.titleOrUntitled(item.getTitle());
+        } catch (Exception e) {
+            android.util.Log.w("AgentConfirmDialog", "查链接标题失败: id=" + linkId, e);
+            return null;
+        }
     }
 }

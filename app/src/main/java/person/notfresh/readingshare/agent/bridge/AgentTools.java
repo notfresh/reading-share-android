@@ -82,6 +82,7 @@ public final class AgentTools {
                 case "remove_tag_from_link":return removeTagFromLink(args);
                 case "set_link_remark":     return setLinkRemark(args);
                 case "set_link_pinned":     return setLinkPinned(args);
+                case "delete_link":         return deleteLink(args);
                 default:
                     return error("未知工具: " + name);
             }
@@ -390,6 +391,40 @@ public final class AgentTools {
         recordUpdate(updated != null ? updated : item);
         boolean nowPinned = updated != null ? updated.isPinned() : wantPinned;
         return ok(nowPinned ? "已置顶链接 " + id : "已取消链接 " + id + " 的置顶");
+    }
+
+    /**
+     * 删除一条链接 —— **和用户手动删除走同一条路**。
+     *
+     * <p>三步:查链接(拿 URL + 标题)→ 删库 → 记 delete 事件。
+     * delete 是 tombstone —— data 为 null,接收端按 entity_id(URL)删除,
+     * 所以跨端同步自动生效,不需要额外处理。</p>
+     *
+     * <p>删之前必须先查到链接:一是校验 id 真的存在,
+     * 二是 {@link LinkSync#recordDelete} 需要 URL(URL 才是跨端身份)。</p>
+     */
+    private String deleteLink(JSONObject args) throws JSONException {
+        long id = args.optLong("link_id", -1);
+        if (id <= 0) {
+            return error("link_id 无效");
+        }
+        LinkItem item = linkDao.getLinkById(id);
+        if (item == null) {
+            return error("找不到 id=" + id + " 的链接");
+        }
+        String title = item.getTitle() == null || item.getTitle().isEmpty()
+                ? "未命名" : item.getTitle();
+        boolean deleted = linkDao.deleteLink(id);
+        if (!deleted) {
+            return error("删除链接 " + id + " 失败(可能已被其它端删除)");
+        }
+        // 埋点失败不该让整个工具失败 —— 数据已经删掉了
+        try {
+            LinkSync.recordDelete(item);
+        } catch (Exception e) {
+            Log.e(TAG, "记录删除事件失败: " + id, e);
+        }
+        return ok("已删除链接《" + title + "》");
     }
 
     // ── 埋点 ──────────────────────────────────────────────────────────

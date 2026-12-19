@@ -178,6 +178,12 @@ public final class AgentToolRegistry {
                 true,
                 req("link_id", "number", "链接 id"),
                 req("pinned", "boolean", "true = 置顶,false = 取消置顶"));
+
+        add("delete_link",
+                "删除指定链接(连同它的标签关联)。**不可恢复**,会同步删除其他端的同一条链接。"
+                        + "执行前用户会看到链接标题并确认。",
+                true,
+                req("link_id", "number", "链接 id(用 search_links 拿到)"));
     }
 
     // ── 对外接口 ──────────────────────────────────────────────────────
