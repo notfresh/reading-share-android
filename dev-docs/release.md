@@ -1,3 +1,22 @@
+# 2.8.14
+
+主题页右上角标题栏菜单新增「添加到桌面」:把**当前打开的这个主题**整体做成桌面快捷方式,
+点开直达该主题。与主题列表里已有的「添加到桌面」完全同一套交互。
+
+**改动**
+- `util/SubjectShortcutHelper`(新增) —— 图标选择弹窗 + 相册选图读取的**单一来源**,
+  把原先散在 `SubjectAdapter` / `SubjectListDialog` 的近复制代码收拢
+- `res/menu/subject_detail_menu.xml` —— 加「添加到桌面」菜单项
+- `ui/subject/SubjectFragment` —— 菜单分支 + 相册回传(当前主题 = `subject` 字段)
+- `ui/subject/SubjectDetailActivity` —— 同上(当前主题 = Intent 带 id 查出的 `subject`)
+- `adapter/SubjectAdapter`、`ui/subject/SubjectListDialog` —— 改为复用 `SubjectShortcutHelper`
+
+**复用的现成能力**:`ShortcutUtil.createSubjectShortcut`、`ImageUtil.createGalleryPickerIntent` /
+`uriToBitmap` / `resizeToSquareForShortcut`
+
+**注**:2.8.14 之前的一版误把「添加到桌面」加在了主题项(单条内容)长按菜单上,
+已由 `40b948d` 撤销 —— 桌面快捷方式针对的是主题本身。
+
 # 2.8.13
 
 agent 新增「链接 ↔ 主题」能力:添加 / 移除,单条 / 批量。

@@ -35,10 +35,16 @@ import person.notfresh.readingshare.db.SubjectDao;
 
 import person.notfresh.readingshare.model.LinkItem;
 import person.notfresh.readingshare.util.android.SharedPreferencesStorage;
+import person.notfresh.readingshare.util.ImageUtil;
+import person.notfresh.readingshare.util.ShortcutUtil;
+import person.notfresh.readingshare.util.SubjectShortcutHelper;
 import person.notfresh.readingshare.links.LinkSync;
 
 public class SubjectFragment extends Fragment implements SubjectItemAdapter.OnSubjectItemClickListener,
         SubjectItemAdapter.OnSubjectItemEditListener, SubjectItemAdapter.OnSubjectItemActionListener {
+    /** 相册选图请求码（创建桌面快捷方式的自定义图标）。 */
+    private static final int REQUEST_CODE_PICK_ICON = 1001;
+
     private RecyclerView recyclerView;
     private TextView textEmpty;
     private SubjectItemAdapter adapter;
@@ -48,6 +54,8 @@ public class SubjectFragment extends Fragment implements SubjectItemAdapter.OnSu
     private List<SubjectItem> currentItems;
     private SubjectEntryManager entryManager;
     private boolean listDialogShown;
+    /** 等待相册回传图标的主题。 */
+    private Subject pendingIconSubject;
 
     @Override public void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
@@ -116,7 +124,67 @@ public class SubjectFragment extends Fragment implements SubjectItemAdapter.OnSu
         if (item.getItemId() == R.id.action_show_subject_list) { showSubjectListDialog(); return true; }
         if (item.getItemId() == R.id.action_random_subject) { pickRandomSubject(); return true; }
         if (item.getItemId() == R.id.action_subject_settings) { showSubjectSettingsDialog(); return true; }
+        if (item.getItemId() == R.id.action_add_to_desktop) { addCurrentSubjectToDesktop(); return true; }
         return super.onOptionsItemSelected(item);
+    }
+
+    /**
+     * 把**当前主题**添加到桌面 —— 与主题列表里的「添加到桌面」同一套交互。
+     *
+     * <p>图标选择弹窗在 {@link SubjectShortcutHelper}（与主题列表共用同一份）。</p>
+     */
+    private void addCurrentSubjectToDesktop() {
+        final Subject current = subject;
+        if (current == null) {
+            Toast.makeText(requireContext(), "请先选择一个主题", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        SubjectShortcutHelper.show(requireContext(), new SubjectShortcutHelper.Callback() {
+            @Override
+            public void onUseDefaultIcon() {
+                createSubjectShortcut(current, null);
+            }
+
+            @Override
+            public void onPickFromGallery() {
+                pendingIconSubject = current;
+                startActivityForResult(
+                        ImageUtil.createGalleryPickerIntent(), REQUEST_CODE_PICK_ICON);
+            }
+        });
+    }
+
+    /**
+     * 用相册选中的图创建当前主题的桌面快捷方式 —— onActivityResult 回调用。
+     */
+    private void createSubjectShortcut(Subject target, android.graphics.Bitmap customIcon) {
+        boolean success = ShortcutUtil.createSubjectShortcut(
+                requireContext(), target.getTitle(), target.getId(), customIcon);
+        Toast.makeText(requireContext(), success ? "已添加快捷方式" : "创建快捷方式失败",
+                Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_CODE_PICK_ICON
+                || resultCode != android.app.Activity.RESULT_OK
+                || data == null || data.getData() == null) {
+            pendingIconSubject = null;
+            return;
+        }
+        Subject target = pendingIconSubject;
+        pendingIconSubject = null;
+        if (target == null) {
+            return;
+        }
+        android.graphics.Bitmap square = SubjectShortcutHelper.loadSquareIcon(
+                requireContext(), data.getData());
+        if (square == null) {
+            Toast.makeText(requireContext(), "无法读取所选图片", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        createSubjectShortcut(target, square);
     }
 
     @Override public void onDestroyView() {

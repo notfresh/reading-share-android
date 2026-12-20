@@ -19,6 +19,7 @@ import java.util.List;
 import person.notfresh.readingshare.R;
 import person.notfresh.readingshare.core.model.Subject;
 import person.notfresh.readingshare.util.ShortcutUtil;
+import person.notfresh.readingshare.util.SubjectShortcutHelper;
 
 /**
  * 主题列表适配器
@@ -167,31 +168,24 @@ public class SubjectAdapter extends RecyclerView.Adapter<SubjectAdapter.SubjectV
         }
 
         /**
-         * 显示图标选择对话框
+         * 显示图标选择对话框 —— 弹窗本体在 {@link SubjectShortcutHelper}（与主题页菜单共用一份）。
          */
         private void showIconSelectionDialog(View view, Subject subject) {
-            String[] options = {"从相册选择", "使用默认图标"};
-            
-            new AlertDialog.Builder(context)
-                    .setTitle("选择快捷方式图标")
-                    .setItems(options, (dialog, which) -> {
-                        switch (which) {
-                            case 0:
-                                // 从相册选择
-                                if (actionListener != null) {
-                                    actionListener.onRequestCustomIcon(subject);
-                                } else {
-                                    Toast.makeText(context, "无法打开相册", Toast.LENGTH_SHORT).show();
-                                }
-                                break;
-                            case 1:
-                                // 使用默认图标
-                                createShortcutWithDefaultIcon(view, subject);
-                                break;
-                        }
-                    })
-                    .setNegativeButton("取消", null)
-                    .show();
+            SubjectShortcutHelper.show(context, new SubjectShortcutHelper.Callback() {
+                @Override
+                public void onUseDefaultIcon() {
+                    createShortcutWithDefaultIcon(view, subject);
+                }
+
+                @Override
+                public void onPickFromGallery() {
+                    if (actionListener != null) {
+                        actionListener.onRequestCustomIcon(subject);
+                    } else {
+                        Toast.makeText(context, "无法打开相册", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
         }
 
         /**

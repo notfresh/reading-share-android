@@ -22,6 +22,11 @@
         android:title="设置"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/action_add_to_desktop"
+        android:icon="@android:drawable/ic_input_add"
+        android:title="添加到桌面"
+        app:showAsAction="ifRoom" />
+    <item
         android:id="@+id/action_go_home"
         android:icon="@drawable/ic_switch_page"
         android:title="首页"

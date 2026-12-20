@@ -27,6 +27,7 @@ import person.notfresh.readingshare.core.model.Subject;
 import person.notfresh.readingshare.core.model.SubjectUtil;
 import person.notfresh.readingshare.db.SubjectDao;
 import person.notfresh.readingshare.util.ImageUtil;
+import person.notfresh.readingshare.util.SubjectShortcutHelper;
 
 /** 主题切换与主题管理弹窗。 */
 public class SubjectListDialog extends DialogFragment implements SubjectAdapter.OnSubjectClickListener {
@@ -236,13 +237,9 @@ public class SubjectListDialog extends DialogFragment implements SubjectAdapter.
             return;
         }
         try {
-            Uri uri = data.getData();
-            Bitmap bitmap = ImageUtil.uriToBitmap(requireContext(), uri);
-            if (bitmap != null) {
-                Bitmap squareBitmap = ImageUtil.resizeToSquareForShortcut(bitmap);
-                if (squareBitmap != bitmap) {
-                    bitmap.recycle();
-                }
+            Bitmap squareBitmap = SubjectShortcutHelper.loadSquareIcon(
+                    requireContext(), data.getData());
+            if (squareBitmap != null) {
                 adapter.createShortcutWithCustomIcon(requireContext(), selectedSubject, squareBitmap);
             }
         } finally {
