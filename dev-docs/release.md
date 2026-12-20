@@ -1,30 +1,3 @@
-# 2.8.14
-
-主题详情页的主题项列表:长按菜单新增「添加到桌面」。
-
-**改动**
-- `SubjectItemAdapter` —— 菜单加「添加到桌面」(**仅当该主题项带链接时显示**,
-  归档列表不显示),并加图标选择弹窗 + 建快捷方式的两个方法
-- `SubjectDetailActivity` / `SubjectFragment` —— 实现相册选图回调
-- `SubjectArchivedItemsDialog` —— 补接口实现(归档列表不提供该菜单项)
-
-**复用主题列表(SubjectAdapter)那套**
-- 图标选择弹窗:「从相册选择 / 使用默认图标」两选项
-- 快捷方式创建:`ShortcutUtil.createShortcut(context, title, url, bitmap)`
-- 相册:`ImageUtil.createGalleryPickerIntent()` / `uriToBitmap()` /
-  `resizeToSquareForShortcut()`
-
-**为什么用链接那套而不是 `createSubjectShortcut`**
-主题项关联的是**链接**,加到桌面后应该是点开浏览器打开那个 URL ——
-和链接列表的快捷方式语义一致。`createSubjectShortcut` 是启动
-`SubjectDetailActivity` 进主题,是另一回事。
-
-**边界**
-- 主题项可能只有备注/图片没有链接(`linkId` 可空)→ 不显示该菜单项
-- 归档里的链接多半已失效 → 归档列表不显示该菜单项
-
----
-
 # 2.8.13
 
 agent 新增「链接 ↔ 主题」能力:添加 / 移除,单条 / 批量。
