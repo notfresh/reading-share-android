@@ -184,6 +184,37 @@ public final class AgentToolRegistry {
                         + "执行前用户会看到链接标题并确认。",
                 true,
                 req("link_id", "number", "链接 id(用 search_links 拿到)"));
+
+        add("add_link_to_subject",
+                "把一个链接添加(收录)到指定主题。链接若已在该主题里则跳过,不会重复添加。"
+                        + "**移动链接到另一个主题的做法**:先用本工具并带上 copy_from_subject_id"
+                        + "(会连同备注和图片一起拷过去),再调用 remove_link_from_subject"
+                        + "删掉原来的关系。",
+                true,
+                req("link_id", "number", "链接 id"),
+                req("subject_id", "number", "目标主题 id(用 list_subjects 拿到)"),
+                opt("copy_from_subject_id", "number",
+                        "可选:从该主题拷贝备注和图片过来(移动场景用)"));
+
+        add("remove_link_from_subject",
+                "把一个链接从指定主题里移除(只删「链接-主题」的关联关系,链接本身不受影响)。",
+                true,
+                req("link_id", "number", "链接 id"),
+                req("subject_id", "number", "主题 id"));
+
+        add("add_links_to_subject",
+                "批量把链接添加(收录)到指定主题。已在该主题里的链接会自动跳过。"
+                        + "**一次最多 10 条**。",
+                true,
+                req("link_ids", "array", "链接 id 列表,最多 10 个"),
+                req("subject_id", "number", "目标主题 id"));
+
+        add("remove_links_from_subject",
+                "批量把链接从指定主题里移除(只删「链接-主题」的关联关系,链接本身不受影响)。"
+                        + "**一次最多 10 条**。",
+                true,
+                req("link_ids", "array", "链接 id 列表,最多 10 个"),
+                req("subject_id", "number", "主题 id"));
     }
 
     // ── 对外接口 ──────────────────────────────────────────────────────

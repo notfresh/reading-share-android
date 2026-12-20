@@ -16,8 +16,10 @@ import java.util.Map;
 
 import person.notfresh.readingshare.R;
 import person.notfresh.readingshare.agent.bridge.MainThreadConfirmGate;
+import person.notfresh.readingshare.core.model.Subject;
 import person.notfresh.readingshare.db.DbConnection;
 import person.notfresh.readingshare.db.LinkDao;
+import person.notfresh.readingshare.db.SubjectDao;
 import person.notfresh.readingshare.model.LinkItem;
 
 /**
@@ -75,7 +77,7 @@ public class AgentConfirmDialog implements MainThreadConfirmGate.ConfirmDialogPr
      */
     private String buildDetail(String toolName, String argsJson) {
         Map<String, String> params = parseArgs(argsJson);
-        return AgentToolDetail.describe(toolName, params, resolveLinkTitle(params));
+        return AgentToolDetail.describe(toolName, params, resolveTitles(params));
     }
 
     /**
@@ -100,15 +102,32 @@ public class AgentConfirmDialog implements MainThreadConfirmGate.ConfirmDialogPr
     }
 
     /**
-     * 查 link_id 对应的链接标题 —— 查不到返回 null(弹窗退回显示 id)。
+     * 查参数里各 id 参数对应的标题 —— link_id → 链接标题,subject_id → 主题标题。
      *
-     * <p>查库失败不能让弹窗崩掉 —— 确认流程挂了就等于 agent 写操作全废。</p>
+     * <p>查不到就不放进去(弹窗只显示 id)。查库失败不能让弹窗崩掉 ——
+     * 确认流程挂了就等于 agent 写操作全废。</p>
      */
-    private String resolveLinkTitle(Map<String, String> params) {
+    private Map<String, String> resolveTitles(Map<String, String> params) {
+        Map<String, String> titles = new LinkedHashMap<>();
         long linkId = AgentToolDetail.linkIdOf(params);
-        if (linkId <= 0) {
-            return null;
+        if (linkId > 0) {
+            String linkTitle = queryLinkTitle(linkId);
+            if (linkTitle != null) {
+                titles.put(AgentToolDetail.KEY_LINK_ID, linkTitle);
+            }
         }
+        long subjectId = AgentToolDetail.longParamOf(params, AgentToolDetail.KEY_SUBJECT_ID);
+        if (subjectId > 0) {
+            String subjectTitle = querySubjectTitle(subjectId);
+            if (subjectTitle != null) {
+                titles.put(AgentToolDetail.KEY_SUBJECT_ID, subjectTitle);
+            }
+        }
+        return titles;
+    }
+
+    /** 查链接标题 —— 查不到返回 null。 */
+    private String queryLinkTitle(long linkId) {
         try {
             LinkDao dao = new LinkDao(DbConnection.get(context).writable());
             LinkItem item = dao.getLinkById(linkId);
@@ -118,6 +137,21 @@ public class AgentConfirmDialog implements MainThreadConfirmGate.ConfirmDialogPr
             return AgentToolDetail.titleOrUntitled(item.getTitle());
         } catch (Exception e) {
             android.util.Log.w("AgentConfirmDialog", "查链接标题失败: id=" + linkId, e);
+            return null;
+        }
+    }
+
+    /** 查主题标题 —— 查不到返回 null。 */
+    private String querySubjectTitle(long subjectId) {
+        try {
+            SubjectDao dao = new SubjectDao(DbConnection.get(context).writable());
+            Subject subject = dao.getSubjectById(subjectId);
+            if (subject == null) {
+                return null;
+            }
+            return AgentToolDetail.titleOrUntitled(subject.getTitle());
+        } catch (Exception e) {
+            android.util.Log.w("AgentConfirmDialog", "查主题标题失败: id=" + subjectId, e);
             return null;
         }
     }

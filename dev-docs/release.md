@@ -1,3 +1,49 @@
+# 2.8.13
+
+agent 新增「链接 ↔ 主题」能力:添加 / 移除,单条 / 批量。
+
+**新增工具**
+- `add_link_to_subject(link_id, subject_id, copy_from_subject_id?)`
+  —— 添加到主题;已在该主题则**跳过**(去重)
+- `remove_link_from_subject(link_id, subject_id)`
+  —— 从主题移除,**只删关系行**,链接本身完全不动
+- `add_links_to_subject(link_ids[], subject_id)` —— 批量添加,**一次最多 10 条**
+- `remove_links_from_subject(link_ids[], subject_id)` —— 批量移除,**一次最多 10 条**
+
+**数据模型(这次理清的)**
+- `links` 表 = 链接自己的属性(标题/URL/标签/置顶),**没有任何主题字段**
+- 链接和主题的归属**只存在于关系表 `subject_items`**(一行 = 一条关联)
+  - `subject_id` → FK 指向 `subjects._id`
+  - `link_id` → **无 FK**(链接被删后关系行要留着,UI 显示「链接已删除」)
+  - 该行还带 `remark` / `order_index` / `is_archived`
+- `subject_item_images` 挂在 `subject_items` 上,一行可有多张图
+
+所以 add / remove **只动 `subject_items` 行,绝不碰 `links` 行**。
+
+**移动 = 添加 + 移除(组合)**
+用户拍板:移动由 agent 组合两个工具完成,不做 move 工具。
+关键在**顺序** —— 必须先加后删,且图片要**物理拷贝**过去:
+1. 读源关系行(linkId / remark / images[])
+2. **物理拷贝**图片文件 → 目标主题的新路径
+3. 在目标主题建新关系行(linkId + remark + 新图片路径)
+4. 删源关系行(`deleteSubjectItem` 会物理删源图片文件)
+
+为什么必须物理拷贝:共用同一路径的话,第 4 步删源行时会把图片文件一起删掉,
+目标主题就变成死链。拷贝复用 `ExportUtil.copyFile`,落到 `filesDir/subject_images/`。
+
+**去重要查归档项**
+`getSubjectItemsBySubjectId` 过滤掉了 `is_archived=1`,只查活跃项会让
+归档里的链接被重复添加 —— 判重时活跃项 + 归档项都查。
+
+**确认弹窗**
+`AgentToolDetail` 泛化成「参数名 → 标题」映射:任何参数都能补一行
+`<参数名>_title: 标题`,id 原值保留不变。`subject_id` 也支持了。
+
+**主题不进同步事件流**
+只有 `links` 一个 topic,主题关系是纯本地数据 —— 这几个工具不产生同步事件。
+
+---
+
 # 2.8.12
 
 agent 确认弹窗:链接 id 与标题**同时**显示 —— id 保持原值,标题另起一行。

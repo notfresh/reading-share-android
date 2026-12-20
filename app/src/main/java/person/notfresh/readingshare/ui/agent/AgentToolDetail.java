@@ -29,6 +29,12 @@ public final class AgentToolDetail {
     /** 参数名:链接标题。由查库结果补出来,不在 LLM 传的参数里。 */
     public static final String KEY_LINK_TITLE = "link_title";
 
+    /** 参数名:主题 id。值原样显示,不改。 */
+    public static final String KEY_SUBJECT_ID = "subject_id";
+
+    /** 参数名:主题标题。由查库结果补出来,不在 LLM 传的参数里。 */
+    public static final String KEY_SUBJECT_TITLE = "subject_title";
+
     private AgentToolDetail() {
     }
 
@@ -37,19 +43,24 @@ public final class AgentToolDetail {
      *
      * @param toolName  工具名
      * @param params    参数键值对(保持插入顺序);可为 null
-     * @param linkTitle 参数里 link_id 对应的链接标题;查不到传 null
+     * @param titles    参数名 → 标题的映射(由查库补出来)。
+     *                  映射里的参数会在其后追加一行「参数名_title: 标题」;
+     *                  参数本身的值原样显示,不改。可为 null。
      * @return 多行文本,首行工具名,后续每行「参数名: 值」
      */
-    public static String describe(String toolName, Map<String, String> params, String linkTitle) {
+    public static String describe(String toolName, Map<String, String> params,
+                                  Map<String, String> titles) {
         StringBuilder sb = new StringBuilder();
         sb.append(toolName == null ? "" : toolName);
         sb.append('\n');
         if (params != null) {
             for (Map.Entry<String, String> e : params.entrySet()) {
                 sb.append(e.getKey()).append(": ").append(e.getValue()).append('\n');
-                // link_id 后面紧跟一行标题 —— id 保持原值,标题另起一行
-                if (KEY_LINK_ID.equals(e.getKey()) && hasTitle(linkTitle)) {
-                    sb.append(KEY_LINK_TITLE).append(": ").append(linkTitle.trim()).append('\n');
+                // 参数值原样保留,标题另起一行跟在其后
+                String title = titles == null ? null : titles.get(e.getKey());
+                if (hasTitle(title)) {
+                    sb.append(e.getKey()).append("_title").append(": ")
+                            .append(title.trim()).append('\n');
                 }
             }
         }
@@ -67,10 +78,21 @@ public final class AgentToolDetail {
      * <p>单独一个方法,避免调用方各自解析一遍。</p>
      */
     public static long linkIdOf(Map<String, String> params) {
+        return longParamOf(params, KEY_LINK_ID);
+    }
+
+    /**
+     * 从参数里取某个数值参数 —— 没有或非法返回 -1。
+     *
+     * @param params 参数表
+     * @param key    参数名
+     * @return 参数值；缺失或非法返回 -1
+     */
+    public static long longParamOf(Map<String, String> params, String key) {
         if (params == null) {
             return -1L;
         }
-        String raw = params.get(KEY_LINK_ID);
+        String raw = params.get(key);
         if (raw == null || raw.trim().isEmpty()) {
             return -1L;
         }

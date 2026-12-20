@@ -44,11 +44,13 @@ public final class AgentTools {
     private final Context context;
     private final LinkDao linkDao;
     private final SubjectDao subjectDao;
+    private final SubjectLinkOps subjectLinkOps;
 
     public AgentTools(Context context) {
         this.context = context.getApplicationContext();
         this.linkDao = new LinkDao(DbConnection.get(this.context).writable());
         this.subjectDao = new SubjectDao(DbConnection.get(this.context).writable());
+        this.subjectLinkOps = new SubjectLinkOps(this.context);
     }
 
     // ── 派发 ──────────────────────────────────────────────────────────
@@ -83,6 +85,10 @@ public final class AgentTools {
                 case "set_link_remark":     return setLinkRemark(args);
                 case "set_link_pinned":     return setLinkPinned(args);
                 case "delete_link":         return deleteLink(args);
+                case "add_link_to_subject":     return addLinkToSubject(args);
+                case "remove_link_from_subject": return removeLinkFromSubject(args);
+                case "add_links_to_subject":     return addLinksToSubject(args);
+                case "remove_links_from_subject":return removeLinksFromSubject(args);
                 default:
                     return error("未知工具: " + name);
             }
@@ -425,6 +431,164 @@ public final class AgentTools {
             Log.e(TAG, "记录删除事件失败: " + id, e);
         }
         return ok("已删除链接《" + title + "》");
+    }
+
+    // ── 链接 ↔ 主题 ──────────────────────────────────────────────────
+
+    /**
+     * 把一个链接添加(收录)到主题 —— 已在该主题则跳过。
+     *
+     * <p>带 {@code copy_from_subject_id} 时从源主题拷贝备注和图片过来 ——
+     * 移动场景用（先加后删，见工具 description）。</p>
+     */
+    private String addLinkToSubject(JSONObject args) throws JSONException {
+        long linkId = args.optLong("link_id", -1);
+        long subjectId = args.optLong("subject_id", -1);
+        long copyFrom = args.optLong("copy_from_subject_id", 0);
+        if (linkId <= 0) {
+            return error("link_id 无效");
+        }
+        if (subjectId <= 0) {
+            return error("subject_id 无效");
+        }
+        if (linkDao.getLinkById(linkId) == null) {
+            return error("找不到 id=" + linkId + " 的链接");
+        }
+        SubjectLinkOps.Result r = subjectLinkOps.add(linkId, subjectId, copyFrom);
+        return subjectOpResult(r, linkId, subjectId);
+    }
+
+    /** 把一个链接从主题里移除 —— 只删关系行，链接本身不动。 */
+    private String removeLinkFromSubject(JSONObject args) throws JSONException {
+        long linkId = args.optLong("link_id", -1);
+        long subjectId = args.optLong("subject_id", -1);
+        if (linkId <= 0) {
+            return error("link_id 无效");
+        }
+        if (subjectId <= 0) {
+            return error("subject_id 无效");
+        }
+        SubjectLinkOps.Result r = subjectLinkOps.remove(linkId, subjectId);
+        return subjectOpResult(r, linkId, subjectId);
+    }
+
+    /** 批量添加到主题 —— 最多 10 条，已存在的自动跳过。 */
+    private String addLinksToSubject(JSONObject args) throws JSONException {
+        long subjectId = args.optLong("subject_id", -1);
+        if (subjectId <= 0) {
+            return error("subject_id 无效");
+        }
+        List<Long> linkIds = parseLinkIds(args.optJSONArray("link_ids"));
+        if (linkIds == null) {
+            return error("link_ids 必须是数字数组");
+        }
+        if (linkIds.isEmpty()) {
+            return error("link_ids 不能为空");
+        }
+        if (linkIds.size() > SubjectLinkOps.BATCH_LIMIT) {
+            return error("一次最多 " + SubjectLinkOps.BATCH_LIMIT
+                    + " 条,收到 " + linkIds.size() + " 条 —— 请分批调用");
+        }
+        int added = 0;
+        JSONArray skipped = new JSONArray();
+        JSONArray failed = new JSONArray();
+        for (Long linkId : linkIds) {
+            if (linkDao.getLinkById(linkId) == null) {
+                failed.put(linkId);
+                continue;
+            }
+            SubjectLinkOps.Result r = subjectLinkOps.add(linkId, subjectId, 0);
+            if (r.changed) {
+                added++;
+            } else {
+                skipped.put(linkId);
+            }
+        }
+        return batchSubjectResult("添加", added, skipped, failed, subjectId, linkIds.size());
+    }
+
+    /** 批量从主题移除 —— 最多 10 条，不在主题里的自动跳过。 */
+    private String removeLinksFromSubject(JSONObject args) throws JSONException {
+        long subjectId = args.optLong("subject_id", -1);
+        if (subjectId <= 0) {
+            return error("subject_id 无效");
+        }
+        List<Long> linkIds = parseLinkIds(args.optJSONArray("link_ids"));
+        if (linkIds == null) {
+            return error("link_ids 必须是数字数组");
+        }
+        if (linkIds.isEmpty()) {
+            return error("link_ids 不能为空");
+        }
+        if (linkIds.size() > SubjectLinkOps.BATCH_LIMIT) {
+            return error("一次最多 " + SubjectLinkOps.BATCH_LIMIT
+                    + " 条,收到 " + linkIds.size() + " 条 —— 请分批调用");
+        }
+        int removed = 0;
+        JSONArray skipped = new JSONArray();
+        JSONArray failed = new JSONArray();
+        for (Long linkId : linkIds) {
+            SubjectLinkOps.Result r = subjectLinkOps.remove(linkId, subjectId);
+            if (r.changed) {
+                removed++;
+            } else {
+                skipped.put(linkId);
+            }
+        }
+        return batchSubjectResult("移除", removed, skipped, failed, subjectId, linkIds.size());
+    }
+
+    /**
+     * 解析 link_ids 数组 —— 全部元素必须是数字，否则返回 null。
+     *
+     * <p>刻意严格:LLM 传了非数字就该报错，而不是悄悄跳过。</p>
+     */
+    private static List<Long> parseLinkIds(JSONArray arr) {
+        if (arr == null) {
+            return null;
+        }
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
+            Object v = arr.opt(i);
+            if (!(v instanceof Number)) {
+                return null;
+            }
+            ids.add(((Number) v).longValue());
+        }
+        return ids;
+    }
+
+    /** 单条主题操作的结果 JSON。 */
+    private static String subjectOpResult(SubjectLinkOps.Result r, long linkId, long subjectId)
+            throws JSONException {
+        JSONObject o = new JSONObject();
+        o.put("ok", true);
+        o.put("changed", r.changed);
+        o.put("link_id", linkId);
+        o.put("subject_id", subjectId);
+        o.put("message", r.message);
+        if (r.copiedImages > 0) {
+            o.put("copied_images", r.copiedImages);
+        }
+        return o.toString();
+    }
+
+    /** 批量主题操作的结果 JSON。 */
+    private static String batchSubjectResult(String action, int changedCount,
+                                            JSONArray skipped, JSONArray failed,
+                                            long subjectId, int total)
+            throws JSONException {
+        JSONObject o = new JSONObject();
+        o.put("ok", true);
+        o.put("action", action);
+        o.put("subject_id", subjectId);
+        o.put("total", total);
+        o.put("changed_count", changedCount);
+        o.put("skipped_ids", skipped);
+        o.put("failed_ids", failed);
+        o.put("message", action + "成功 " + changedCount + " 条,跳过 " + skipped.length()
+                + " 条" + (failed.length() > 0 ? (",失败 " + failed.length() + " 条") : ""));
+        return o.toString();
     }
 
     // ── 埋点 ──────────────────────────────────────────────────────────
