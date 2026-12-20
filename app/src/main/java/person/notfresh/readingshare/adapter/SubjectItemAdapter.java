@@ -31,6 +31,7 @@ import person.notfresh.readingshare.core.model.SubjectItem;
 import person.notfresh.readingshare.db.LinkDao;
 import person.notfresh.readingshare.db.SubjectDao;
 import person.notfresh.readingshare.model.LinkItem;
+import person.notfresh.readingshare.util.ShortcutUtil;
 
 /**
  * 主题项列表适配器
@@ -59,6 +60,12 @@ public class SubjectItemAdapter extends RecyclerView.Adapter<SubjectItemAdapter.
         void onArchiveSubjectItem(SubjectItem item);
         void onRestoreSubjectItem(SubjectItem item);
         void onRefreshItems();
+        /**
+         * 请求从相册选图标（创建桌面快捷方式时）
+         * @param item     主题项
+         * @param linkItem 该主题项关联的链接
+         */
+        void onRequestCustomIcon(SubjectItem item, LinkItem linkItem);
     }
 
     public SubjectItemAdapter(Context context) {
@@ -187,6 +194,10 @@ public class SubjectItemAdapter extends RecyclerView.Adapter<SubjectItemAdapter.
             LinkItem linkItem = getLinkById(item.getLinkId());
             if (linkItem != null) {
                 popup.getMenu().add(0, 1, 0, "收录链接");
+                // 归档里的链接多半已失效，不给加桌面快捷方式
+                if (!archiveMode) {
+                    popup.getMenu().add(0, 5, 0, "添加到桌面");
+                }
             }
         }
 
@@ -237,12 +248,81 @@ public class SubjectItemAdapter extends RecyclerView.Adapter<SubjectItemAdapter.
                         }
                     }
                     return true;
+                case 5: // 添加到桌面
+                    showIconSelectionDialog(view, item);
+                    return true;
                 default:
                     return false;
             }
         });
-        
+
         popup.show();
+    }
+
+    /**
+     * 显示快捷方式图标选择对话框 —— 与主题列表（SubjectAdapter）同一套：
+     * 「从相册选择 / 使用默认图标」两个选项。
+     */
+    private void showIconSelectionDialog(View view, SubjectItem item) {
+        String[] options = {"从相册选择", "使用默认图标"};
+
+        new AlertDialog.Builder(context)
+                .setTitle("选择快捷方式图标")
+                .setItems(options, (dialog, which) -> {
+                    switch (which) {
+                        case 0:
+                            // 从相册选择
+                            if (actionListener != null) {
+                                LinkItem linkItem = getLinkById(item.getLinkId());
+                                if (linkItem != null) {
+                                    actionListener.onRequestCustomIcon(item, linkItem);
+                                }
+                            } else {
+                                Toast.makeText(context, "无法打开相册", Toast.LENGTH_SHORT).show();
+                            }
+                            break;
+                        case 1:
+                            // 使用默认图标
+                            createShortcutWithDefaultIcon(view, item);
+                            break;
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /**
+     * 使用默认图标创建链接快捷方式 —— 复用 {@link ShortcutUtil#createShortcut}。
+     */
+    private void createShortcutWithDefaultIcon(View view, SubjectItem item) {
+        LinkItem linkItem = getLinkById(item.getLinkId());
+        if (linkItem == null) {
+            Toast.makeText(context, "链接不存在，无法创建快捷方式", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String title = linkItem.getTitle() == null || linkItem.getTitle().isEmpty()
+                ? "未命名" : linkItem.getTitle();
+        boolean success = ShortcutUtil.createShortcut(
+                context, title, linkItem.getUrl(), null);
+        Toast.makeText(context, success ? "已添加快捷方式" : "创建快捷方式失败",
+                Toast.LENGTH_SHORT).show();
+    }
+
+    /**
+     * 使用自定义图标创建链接快捷方式 —— 由宿主的 onActivityResult 回调。
+     */
+    public void createShortcutWithCustomIcon(Context context, SubjectItem item, Bitmap customIcon) {
+        LinkItem linkItem = getLinkById(item.getLinkId());
+        if (linkItem == null) {
+            Toast.makeText(context, "链接不存在，无法创建快捷方式", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String title = linkItem.getTitle() == null || linkItem.getTitle().isEmpty()
+                ? "未命名" : linkItem.getTitle();
+        boolean success = ShortcutUtil.createShortcut(
+                context, title, linkItem.getUrl(), customIcon);
+        Toast.makeText(context, success ? "已添加快捷方式" : "创建快捷方式失败",
+                Toast.LENGTH_SHORT).show();
     }
 
     @NonNull

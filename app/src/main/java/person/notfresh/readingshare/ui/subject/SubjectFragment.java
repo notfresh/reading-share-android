@@ -35,10 +35,14 @@ import person.notfresh.readingshare.db.SubjectDao;
 
 import person.notfresh.readingshare.model.LinkItem;
 import person.notfresh.readingshare.util.android.SharedPreferencesStorage;
+import person.notfresh.readingshare.util.ImageUtil;
 import person.notfresh.readingshare.links.LinkSync;
 
 public class SubjectFragment extends Fragment implements SubjectItemAdapter.OnSubjectItemClickListener,
         SubjectItemAdapter.OnSubjectItemEditListener, SubjectItemAdapter.OnSubjectItemActionListener {
+    /** 相册选图请求码（创建桌面快捷方式的自定义图标）。 */
+    private static final int REQUEST_CODE_PICK_ICON = 1001;
+
     private RecyclerView recyclerView;
     private TextView textEmpty;
     private SubjectItemAdapter adapter;
@@ -48,6 +52,8 @@ public class SubjectFragment extends Fragment implements SubjectItemAdapter.OnSu
     private List<SubjectItem> currentItems;
     private SubjectEntryManager entryManager;
     private boolean listDialogShown;
+    /** 等待相册回传图标的主题项。 */
+    private SubjectItem pendingIconItem;
 
     @Override public void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
@@ -284,6 +290,40 @@ public class SubjectFragment extends Fragment implements SubjectItemAdapter.OnSu
     @Override public void onArchiveSubjectItem(SubjectItem item) { if (subjectDao.archiveSubjectItem(item.getId(), System.currentTimeMillis())) loadSubject(subject.getId()); }
     @Override public void onRestoreSubjectItem(SubjectItem item) { if (subjectDao.restoreSubjectItem(item.getId())) loadSubject(subject.getId()); }
     @Override public void onRefreshItems() { if (subject != null) loadSubject(subject.getId()); }
+
+    @Override
+    public void onRequestCustomIcon(SubjectItem item, LinkItem linkItem) {
+        pendingIconItem = item;
+        Intent intent = ImageUtil.createGalleryPickerIntent();
+        startActivityForResult(intent, REQUEST_CODE_PICK_ICON);
+    }
+
+    @Override
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_CODE_PICK_ICON || resultCode != android.app.Activity.RESULT_OK
+                || data == null || data.getData() == null || pendingIconItem == null) {
+            return;
+        }
+        try {
+            android.graphics.Bitmap bitmap =
+                    ImageUtil.uriToBitmap(requireContext(), data.getData());
+            if (bitmap != null) {
+                android.graphics.Bitmap square =
+                        ImageUtil.resizeToSquareForShortcut(bitmap);
+                if (square != bitmap) {
+                    bitmap.recycle();
+                }
+                adapter.createShortcutWithCustomIcon(requireContext(), pendingIconItem, square);
+            } else {
+                Toast.makeText(requireContext(), "无法读取所选图片", Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception e) {
+            Toast.makeText(requireContext(), "图片处理失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        } finally {
+            pendingIconItem = null;
+        }
+    }
 
     private void showSubjectSettingsDialog() {
         View view = getLayoutInflater().inflate(R.layout.dialog_subject_settings, null);

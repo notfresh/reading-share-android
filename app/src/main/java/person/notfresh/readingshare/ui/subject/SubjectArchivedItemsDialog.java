@@ -172,4 +172,10 @@ public class SubjectArchivedItemsDialog extends DialogFragment implements Subjec
     public void onRefreshItems() {
         loadArchivedItems();
     }
+
+    @Override
+    public void onRequestCustomIcon(SubjectItem item, LinkItem linkItem) {
+        // 归档列表不提供「添加到桌面」菜单项，这里只是满足接口
+        Toast.makeText(requireContext(), "请在主题详情页操作", Toast.LENGTH_SHORT).show();
+    }
 }

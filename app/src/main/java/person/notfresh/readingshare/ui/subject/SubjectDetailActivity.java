@@ -30,6 +30,7 @@ import person.notfresh.readingshare.ui.subject.AddSubjectItemDialog;
 import person.notfresh.readingshare.ui.subject.SubjectArchivedItemsDialog;
 import person.notfresh.readingshare.core.storage.KeyValueStorage;
 import person.notfresh.readingshare.util.android.SharedPreferencesStorage;
+import person.notfresh.readingshare.util.ImageUtil;
 import person.notfresh.readingshare.links.LinkSync;
 
 /**
@@ -45,6 +46,9 @@ public class SubjectDetailActivity extends AppCompatActivity implements
     public static final int SOURCE_LIST = 1;      // 从列表进入
     public static final int SOURCE_DIRECT = 2;    // 直接进入（记忆/快捷方式）
 
+    /** 相册选图请求码（创建桌面快捷方式的自定义图标）。 */
+    private static final int REQUEST_CODE_PICK_ICON = 1001;
+
     private RecyclerView recyclerView;
     private android.widget.TextView textEmpty;
     private SubjectItemAdapter adapter;
@@ -56,6 +60,8 @@ public class SubjectDetailActivity extends AppCompatActivity implements
     private ItemTouchHelper itemTouchHelper;
     private List<SubjectItem> currentSubjectItems; // 保存当前主题项列表用于构建 context_ids
     private SubjectEntryManager subjectEntryManager;
+    /** 等待相册回传图标的主题项。 */
+    private SubjectItem pendingIconItem;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -427,6 +433,41 @@ public class SubjectDetailActivity extends AppCompatActivity implements
     @Override
     public void onRefreshItems() {
         loadSubjectItems();
+    }
+
+    @Override
+    public void onRequestCustomIcon(SubjectItem item, LinkItem linkItem) {
+        pendingIconItem = item;
+        Intent intent = ImageUtil.createGalleryPickerIntent();
+        startActivityForResult(intent, REQUEST_CODE_PICK_ICON);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_CODE_PICK_ICON || resultCode != RESULT_OK
+                || data == null || data.getData() == null || pendingIconItem == null) {
+            return;
+        }
+        try {
+            android.graphics.Bitmap bitmap =
+                    ImageUtil.uriToBitmap(this, data.getData());
+            if (bitmap != null) {
+                android.graphics.Bitmap square =
+                        ImageUtil.resizeToSquareForShortcut(bitmap);
+                if (square != bitmap) {
+                    bitmap.recycle();
+                }
+                adapter.createShortcutWithCustomIcon(this, pendingIconItem, square);
+            } else {
+                Toast.makeText(this, "无法读取所选图片", Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "处理所选图片失败: " + e.getMessage(), e);
+            Toast.makeText(this, "图片处理失败: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        } finally {
+            pendingIconItem = null;
+        }
     }
 
     private void showSubjectSettingsDialog() {
