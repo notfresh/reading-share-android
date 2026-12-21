@@ -1,3 +1,28 @@
+# 2.8.16
+
+阅读页标题栏显示当前链接标题(原来恒为 nav label「阅读」)。
+
+**根因**:`nav_reader` 的 nav label 是「阅读」,NavigationUI 导航时设进 toolbar;
+`ReaderFragment` 原来只在 `webView.getTitle()` 非空时用 `requireActivity().setTitle()` 覆盖,
+而不少站点标题为空/异步设置 → 覆盖不执行 → 一直显示「阅读」。
+
+**改动**
+- `util/ToolbarTitle`(新增) —— 标题取值与截断规则的**单一来源**,可测
+  取值优先级:**DB 标题优先**(你自己写的标题最准),网页标题兜底;超 30 字截断加省略号
+- `ui/reader/ReaderFragment`
+  - `openById` 顺手取 `LinkItem.getTitle()` 存进 `dbTitle`,**立刻**设标题栏
+    (不再等网页加载完才显示)
+  - `onPageFinished` 改走 `applyToolbarTitle(webTitle)`
+  - `applyToolbarTitle` 直接设 ActionBar 标题(`requireActivity()` 返回
+    `FragmentActivity`,没有 `getSupportActionBar()`,故按 `AppCompatActivity` 判定)
+
+**测试**:`ToolbarTitleTest` 8 个用例(DB 优先/兜底/都空返回 null/截断/边界 30 字不截断/去空白)
+
+# 2.8.15
+
+仅版本号修正 —— 2.8.14 出了两个不同的包(同版本号),导致装错。
+内容与 2.8.14 相同,只是把版本号抬到 2.8.15 / v110 以便区分。
+
 # 2.8.14
 
 主题页右上角标题栏菜单新增「添加到桌面」:把**当前打开的这个主题**整体做成桌面快捷方式,

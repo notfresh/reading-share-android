@@ -1,5 +1,6 @@
 package person.notfresh.readingshare.ui.reader;
 
+import android.app.Activity;
 import android.content.Context;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,6 +23,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AppCompatActivity;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -45,6 +47,7 @@ import person.notfresh.readingshare.reader.ReaderSources;
 import person.notfresh.readingshare.util.ExternalLinkOpener;
 import person.notfresh.readingshare.util.BackgroundAudioKeeper;
 import person.notfresh.readingshare.util.ReaderSourceStore;
+import person.notfresh.readingshare.util.ToolbarTitle;
 import person.notfresh.readingshare.ui.webview.WebViewMenuActions;
 import person.notfresh.readingshare.ui.webview.WebViewNavControls;
 import person.notfresh.readingshare.util.WebViewDefaults;
@@ -85,6 +88,8 @@ public class ReaderFragment extends Fragment implements WebViewMenuActions.Page,
     /** 本次队列实际使用的来源指纹(type|param)；用于 onResume 发现设置变更后重建队列。 */
     private String appliedSourceKey;
     private String pageTitle = "";
+    /** 当前链接在数据库里的标题（标题栏优先用它 —— 你自己写的标题最准）。 */
+    private String dbTitle = "";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicBoolean moving = new AtomicBoolean(false);
@@ -323,6 +328,29 @@ public class ReaderFragment extends Fragment implements WebViewMenuActions.Page,
         return "";
     }
 
+    /**
+     * 设置标题栏标题 —— <b>DB 标题优先</b>，网页标题兜底。
+     *
+     * <p>为什么不用 {@code requireActivity().setTitle()}：那是给 Activity 设标题，
+     * 在这个 Nav 架构里 ActionBar 标题由 NavigationUI 管；这里直接设 ActionBar 标题更直接。</p>
+     *
+     * @param webTitle 网页自己报告的标题（可空）
+     */
+    private void applyToolbarTitle(String webTitle) {
+        String title = ToolbarTitle.resolve(dbTitle, webTitle);
+        if (title == null || !isAdded()) return;
+        Activity activity = requireActivity();
+        // MainActivity 是 AppCompatActivity —— ActionBar 标题才是 toolbar 上真正显示的那个。
+        if (activity instanceof AppCompatActivity) {
+            androidx.appcompat.app.ActionBar bar = ((AppCompatActivity) activity).getSupportActionBar();
+            if (bar != null) {
+                bar.setTitle(title);
+                return;
+            }
+        }
+        activity.setTitle(title);
+    }
+
     // ---- 队列装配 ----
 
     private void loadQueue() {
@@ -368,15 +396,20 @@ public class ReaderFragment extends Fragment implements WebViewMenuActions.Page,
         final Context app = requireContext().getApplicationContext();
         new Thread(() -> {
             String url = null;
+            String title = null;
             try {
                 LinkItem item = linkDao.getLinkById(linkId);
                 if (item != null && item.getUrl() != null && !item.getUrl().trim().isEmpty()) {
                     url = item.getUrl();
                 }
+                if (item != null && item.getTitle() != null && !item.getTitle().trim().isEmpty()) {
+                    title = item.getTitle();
+                }
             } catch (Exception e) {
                 Log.w(TAG, "openById lookup failed linkId=" + linkId, e);
             }
             final String targetUrl = url;
+            final String targetDbTitle = title;
             mainHandler.post(() -> {
                 if (releaseMovingWhenDone) moving.set(false);
                 if (!isAdded() || webView == null) return;
@@ -390,6 +423,9 @@ public class ReaderFragment extends Fragment implements WebViewMenuActions.Page,
                 currentLinkId = linkId;
                 currentLinkUrl = targetUrl;
                 pageTitle = "";
+                dbTitle = targetDbTitle == null ? "" : targetDbTitle;
+                // 标题栏：先按 DB 标题设上，别等网页加载完才显示（否则一直显示「阅读」）。
+                applyToolbarTitle(null);
                 WebViewCachePolicy.prepareLoad(webView, requireContext(), targetUrl);
                 webView.loadUrl(targetUrl);
                 updateControls();
@@ -473,10 +509,9 @@ public class ReaderFragment extends Fragment implements WebViewMenuActions.Page,
             showProgress(false);
             if (view.getTitle() != null && !view.getTitle().trim().isEmpty()) {
                 pageTitle = view.getTitle().trim();
-                if (isAdded()) {
-                    requireActivity().setTitle(pageTitle);
-                }
             }
+            // 标题栏：DB 标题优先，网页标题兜底。
+            applyToolbarTitle(view.getTitle());
         }
 
         /**
